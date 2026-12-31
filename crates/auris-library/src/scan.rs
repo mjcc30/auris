@@ -9,7 +9,7 @@ use futures_util::StreamExt;
 
 use crate::covers::CoverStore;
 use crate::index::probe_and_store;
-use crate::{Library, Memos, groups, se};
+use crate::{Library, Memos, groups, relink, se};
 
 /// Phase of an ongoing scan (#319).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
@@ -105,7 +105,7 @@ impl Library {
             block_on_guarded(
                 &rt,
                 &status,
-                scan_source_blocking(covers, sources, status.clone(), sid),
+                scan_source_blocking(covers, sources, status.clone(), sid, true),
             );
             *memo.lock_or_recover() = Memos::default();
             changes.scan_ended();
@@ -163,7 +163,9 @@ impl Library {
                     return;
                 }
             };
+            let mut left = sources.len();
             for s in sources {
+                left -= 1;
                 {
                     let mut st = status.lock_or_recover();
                     st.running = true;
@@ -173,7 +175,13 @@ impl Library {
                 block_on_guarded(
                     &rt,
                     &status,
-                    scan_source_blocking(covers.clone(), mgr.clone(), status.clone(), s.id.clone()),
+                    scan_source_blocking(
+                        covers.clone(),
+                        mgr.clone(),
+                        status.clone(),
+                        s.id.clone(),
+                        left == 0,
+                    ),
                 );
             }
             let mut st = status.lock_or_recover();
@@ -222,6 +230,8 @@ async fn scan_source_blocking(
     sources: Arc<SourcesManager>,
     status: Arc<Mutex<ScanStatus>>,
     source_id: String,
+    // no other source is scanned after this one
+    last: bool,
 ) {
     {
         let mut st = status.lock_or_recover();
@@ -289,8 +299,14 @@ async fn scan_source_blocking(
             }
         })
         .await;
-    // both, even if the first fails
-    let settled = groups::regroup(&covers, 0).and(covers.settle());
+    // a restored track can be in a source that is still to be scanned
+    let linked = match last {
+        true => relink::link_waiting(&covers, &sources),
+        false => Ok(()),
+    };
+    // all of them, even if one fails
+    let settled = groups::regroup(&covers, 0).map(drop);
+    let settled = linked.and(settled).and(covers.settle());
     let mut st = status.lock_or_recover();
     if let Err(e) = settled {
         tracing::warn!("scan {source_id}: not finished: {e}");

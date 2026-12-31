@@ -426,27 +426,8 @@ fn a_long_list_is_one_write_1160() {
             ..p.clone()
         })
         .collect();
-    let share = lib.create_share(ShareKind::Track, "t1", "T", None).unwrap();
-    let shares: Vec<_> = ids
-        .iter()
-        .map(|id| auris_core::ShareLink {
-            token: id.clone(),
-            ..share.clone()
-        })
-        .collect();
-    let bookmarks: Vec<_> = ids
-        .iter()
-        .map(|id| auris_core::Bookmark {
-            track_id: id.clone(),
-            position_ms: 1,
-            comment: String::new(),
-            created_at: 1,
-            changed_at: 1,
-        })
-        .collect();
     let stars: Vec<_> = ids.iter().map(|id| (FavKind::Track, &id[..])).collect();
     let plays: Vec<_> = ids.iter().map(|id| (&id[..], Some(1))).collect();
-    let ratings = ids.iter().map(|id| (id.clone(), 3)).collect();
 
     let once = |name: &str, change: &dyn Fn() -> auris_core::Result<()>| {
         let before = writes.load(Ordering::SeqCst);
@@ -455,14 +436,32 @@ fn a_long_list_is_one_write_1160() {
         assert_eq!(n, 1, "{name}");
     };
     once("playlists", &|| lib.restore_playlists(&playlists));
-    once("shares", &|| lib.restore_shares(&shares));
-    once("bookmarks", &|| lib.restore_bookmarks(&bookmarks));
-    once("ratings", &|| lib.restore_ratings(&ratings));
-    once("no rating", &|| lib.restore_ratings(&Default::default()));
     once("favorites", &|| lib.set_favorites(&stars, true));
     once("history", &|| lib.record_plays(&plays));
-    assert_eq!((lib.playlists().len(), lib.shares().len()), (101, 101));
-    assert_eq!((lib.bookmarks().len(), lib.ratings().len()), (100, 0));
+    assert_eq!(lib.playlists().len(), 101);
+}
+
+#[test]
+fn a_restore_on_a_full_disk_changes_nothing_1165() {
+    let f = fixture();
+    let lib = f.open();
+    lib.upsert_track(&track(1)).unwrap();
+    lib.toggle_favorite(FavKind::Track, "t1").unwrap();
+    let files = lib.user_backup().unwrap();
+    let files: Vec<_> = files.into_iter().map(|(n, b)| (n.to_string(), b)).collect();
+    lib.toggle_favorite(FavKind::Track, "t1").unwrap();
+    lib.set_rating("t1", 3).unwrap();
+    let before = lib.user_backup().unwrap();
+    let restore = || lib.restore_user_data(crate::UserBackup::read(&files).unwrap());
+
+    // room for a small change, not for all of it
+    f.set_free(MIN_FREE_BYTES + 1);
+    assert!(matches!(restore(), Err(AurisError::DiskFull(_))));
+    assert_eq!(lib.user_backup().unwrap(), before);
+    f.set_free(PLENTY);
+    restore().unwrap();
+    assert_eq!(lib.favorites().tracks, ["t1"]);
+    assert!(lib.ratings().is_empty());
 }
 
 /// A change waits for the disk, or for another change that does. On a server

@@ -1,0 +1,367 @@
+//! The user data in the files of a backup, and back (#40, #1165). The files an
+//! Auris before #1165 wrote keep their names and content, so that it can restore
+//! a newer backup; those of the records, the skips and the chosen matches are new.
+
+use std::collections::{BTreeMap, HashSet};
+use std::io::{Read, Write};
+use std::path::Path;
+
+use auris_core::{Album, Artist, AurisError, MutexExt, Result, Track, UserData};
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use serde::{Deserialize, Serialize};
+
+use crate::disk::{Records, waiting};
+use crate::history::{HISTORY_CAP, SKIPS_CAP};
+use crate::relink::{is_file, link, waiting_ids};
+use crate::user_data::{hold, read, replace_all, with_records};
+use crate::{Library, TREE_ALBUMS, TREE_ARTISTS, TREE_RESTORED, TREE_TRACKS, enc, groups, se};
+
+/// In the data directory: the backup whose restore is not finished. A start that
+/// finds it does the restore again.
+pub const PENDING_RESTORE: &str = "restore-pending.zip";
+
+/// Compressed: an Auris before #1165 refuses to restore a backup over 2 MB, and
+/// 4,000 tracks take 3 MB.
+const RECORDS: &str = "data/records.json.gz";
+/// Largest content accepted from it: about 190,000 tracks.
+const MAX_RECORDS_BYTES: u64 = 128 * 1024 * 1024;
+
+/// Longest key accepted from a backup. An address is the longest real one.
+const MAX_KEY_BYTES: usize = 16_384;
+
+/// The restore is finished, or given up.
+pub fn remove_pending(pending: &Path) {
+    // emptied first: a removed file can be back after a power cut, and it would
+    // undo what the user has done since
+    let emptied = std::fs::File::create(pending).and_then(|f| f.sync_all());
+    if let Err(e) = std::fs::remove_file(pending).or(emptied) {
+        tracing::error!("{} not removed: {e}", pending.display());
+    }
+}
+
+/// What the ids of the other files name.
+#[derive(Default, Serialize, Deserialize)]
+struct RecordsFile {
+    tracks: Vec<Track>,
+    albums: Vec<(String, Album)>,
+    artists: Vec<(String, Artist)>,
+}
+
+/// The user data of a backup, read and checked.
+#[derive(Default)]
+pub struct UserBackup {
+    data: UserData,
+    /// Kinds it has, with their number of entries: the others stay as they are.
+    kinds: BTreeMap<&'static str, serde_json::Value>,
+    /// False for an Auris before #1165.
+    has_records: bool,
+}
+
+/// How many entries of a kind a backup has, and how many have no music here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Entries {
+    pub saved: usize,
+    /// No scan has found their file: they come back when one does.
+    pub waiting: usize,
+    /// Nothing tells what they are.
+    pub not_found: usize,
+}
+
+/// What a restore did.
+#[derive(Debug, Serialize)]
+pub struct Restored {
+    pub restored: BTreeMap<&'static str, serde_json::Value>,
+    pub entries: BTreeMap<&'static str, Entries>,
+    /// For the user, when some entries have no music.
+    pub message: Option<String>,
+}
+
+impl UserBackup {
+    /// Reads the files of a backup, by name. One that cannot be read refuses the
+    /// whole backup; an unknown one is left to its reader.
+    pub fn read(files: &[(String, Vec<u8>)]) -> Result<Self> {
+        let mut b = UserBackup::default();
+        for (name, bytes) in files {
+            b.read_file(name, bytes)
+                .map_err(|e| AurisError::other(format!("backup damaged, {name}: {e}")))?;
+        }
+        b.check_keys()?;
+        Ok(b)
+    }
+
+    /// Everything that becomes the key of a record of the index.
+    fn check_keys(&self) -> Result<()> {
+        let data = &self.data;
+        let ids = data.playlists.iter().map(|p| &p.id);
+        let ids = ids.chain(data.shares.iter().map(|s| &s.token));
+        let ids = ids.chain(data.bookmarks.iter().map(|b| &b.track_id));
+        let ids = ids.chain(data.ratings.keys());
+        let ids = ids.chain(data.match_choices.keys());
+        let ids = ids.chain(data.tracks.iter().flat_map(|t| [&t.id, &t.uri]));
+        let ids = ids.chain(data.albums.iter().flat_map(|(key, a)| [key, &a.id]));
+        let mut ids = ids.chain(data.artists.iter().flat_map(|(key, a)| [key, &a.id]));
+        // the keys of the album and the artist of a track are made of them
+        let tags = data.tracks.iter().flat_map(|t| [&t.album, &t.album_artist]);
+        let endless = |key: &&String| key.len() > MAX_KEY_BYTES;
+        if ids.any(|id| id.is_empty() || endless(&id)) || tags.filter(endless).count() > 0 {
+            return Err(AurisError::other("backup damaged: empty or endless id"));
+        }
+        Ok(())
+    }
+
+    fn read_file(&mut self, name: &str, bytes: &[u8]) -> serde_json::Result<()> {
+        fn json<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> serde_json::Result<T> {
+            serde_json::from_slice(bytes)
+        }
+        let data = &mut self.data;
+        let (kind, count) = match name {
+            "data/favorites.json" => {
+                data.favorites = json(bytes)?;
+                ("favorites", true.into())
+            }
+            "data/pins.json" => {
+                data.pins = json(bytes)?;
+                ("pins", true.into())
+            }
+            "data/playlists.json" => {
+                data.playlists = json(bytes)?;
+                ("playlists", data.playlists.len().into())
+            }
+            "data/history.json" => {
+                // the file has the most recent play first
+                data.history = json(bytes)?;
+                data.history.reverse();
+                data.history.sort_by_key(|e| e.played_at);
+                keep_last(&mut data.history, HISTORY_CAP);
+                ("history", data.history.len().into())
+            }
+            "data/skips.json" => {
+                data.skips = json(bytes)?;
+                keep_last(&mut data.skips, SKIPS_CAP);
+                ("skips", data.skips.len().into())
+            }
+            "data/shares.json" => {
+                data.shares = json(bytes)?;
+                ("shares", data.shares.len().into())
+            }
+            "data/app_queue.json" => {
+                data.app_queue = json(bytes)?;
+                ("app_queue", true.into())
+            }
+            "data/ratings.json" => {
+                data.ratings = json(bytes)?;
+                ("ratings", data.ratings.len().into())
+            }
+            "data/bookmarks.json" => {
+                data.bookmarks = json(bytes)?;
+                ("bookmarks", data.bookmarks.len().into())
+            }
+            "data/match_choices.json" => {
+                data.match_choices = json(bytes)?;
+                ("match_choices", data.match_choices.len().into())
+            }
+            RECORDS => {
+                let mut text = Vec::new();
+                GzDecoder::new(bytes)
+                    .take(MAX_RECORDS_BYTES)
+                    .read_to_end(&mut text)
+                    .map_err(serde_json::Error::io)?;
+                let records: RecordsFile = json(&text)?;
+                data.tracks = records.tracks;
+                data.albums = records.albums;
+                data.artists = records.artists;
+                self.has_records = true;
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        self.kinds.insert(kind, count);
+        Ok(())
+    }
+
+    /// Takes from `now` the kinds this backup does not have, and the playlists
+    /// and share links made since: a restore never removes one.
+    fn complete(&mut self, now: UserData) {
+        let data = &mut self.data;
+        let absent = |kind| !self.kinds.contains_key(kind);
+        fn fill<T>(absent: bool, into: &mut T, now: T) {
+            if absent {
+                *into = now;
+            }
+        }
+        fill(absent("favorites"), &mut data.favorites, now.favorites);
+        fill(absent("pins"), &mut data.pins, now.pins);
+        fill(absent("history"), &mut data.history, now.history);
+        fill(absent("skips"), &mut data.skips, now.skips);
+        fill(absent("ratings"), &mut data.ratings, now.ratings);
+        fill(absent("bookmarks"), &mut data.bookmarks, now.bookmarks);
+        fill(absent("app_queue"), &mut data.app_queue, now.app_queue);
+        fill(
+            absent("match_choices"),
+            &mut data.match_choices,
+            now.match_choices,
+        );
+        let ids: HashSet<String> = data.playlists.iter().map(|p| p.id.clone()).collect();
+        let since = now.playlists.into_iter().filter(|p| !ids.contains(&p.id));
+        data.playlists.extend(since);
+        let tokens: HashSet<String> = data.shares.iter().map(|s| s.token.clone()).collect();
+        let since = now
+            .shares
+            .into_iter()
+            .filter(|s| !tokens.contains(&s.token));
+        data.shares.extend(since);
+    }
+
+    fn message(&self, entries: &BTreeMap<&'static str, Entries>) -> Option<String> {
+        let not_found: usize = entries.values().map(|e| e.not_found).sum();
+        let waiting: usize = entries.values().map(|e| e.waiting).sum();
+        if not_found > 0 && !self.has_records {
+            return Some(format!(
+                "This backup comes from an older Auris, which did not save what its entries \
+                 name: {not_found} of them cannot be found in this library. Only the Auris \
+                 that made it can restore them: update it, then make a new backup."
+            ));
+        }
+        (waiting > 0).then(|| {
+            format!(
+                "{waiting} entries have no music in this library yet: they come back when a \
+                 scan finds their files."
+            )
+        })
+    }
+}
+
+fn keep_last<T>(list: &mut Vec<T>, count: usize) {
+    list.drain(..list.len().saturating_sub(count));
+}
+
+impl Library {
+    /// The user data as the files of a backup, by name.
+    pub fn user_backup(&self) -> Result<Vec<(&'static str, Vec<u8>)>> {
+        let mut data = {
+            let _user_data = hold(&self.covers);
+            with_records(&self.covers, read(&self.covers)?)?
+        };
+        data.history.reverse();
+        let records = RecordsFile {
+            tracks: data.tracks,
+            albums: data.albums,
+            artists: data.artists,
+        };
+        let mut compressed = GzEncoder::new(Vec::new(), Compression::default());
+        compressed.write_all(&enc(&records)?)?;
+        Ok(vec![
+            ("data/favorites.json", enc(&data.favorites)?),
+            ("data/pins.json", enc(&data.pins)?),
+            ("data/playlists.json", enc(&data.playlists)?),
+            ("data/history.json", enc(&data.history)?),
+            ("data/skips.json", enc(&data.skips)?),
+            ("data/shares.json", enc(&data.shares)?),
+            ("data/app_queue.json", enc(&data.app_queue)?),
+            ("data/ratings.json", enc(&data.ratings)?),
+            ("data/bookmarks.json", enc(&data.bookmarks)?),
+            ("data/match_choices.json", enc(&data.match_choices)?),
+            (RECORDS, compressed.finish()?),
+        ])
+    }
+
+    /// Replaces the user data by that of a backup, as one change, and finds the
+    /// music it names in this library (see `relink`). Blocks: on the disk, and
+    /// for a second or two on a large library.
+    pub fn restore_user_data(&self, mut backup: UserBackup) -> Result<Restored> {
+        let store = &*self.covers;
+        let grouping = waiting(|| store.grouping.lock_or_recover());
+        let user_data = hold(store);
+        backup.data = link(store, &self.sources, std::mem::take(&mut backup.data))?;
+        // counted later, without what this library had
+        let named: Vec<(&'static str, Vec<String>)> = backup
+            .data
+            .entries()
+            .into_iter()
+            .map(|(kind, ids)| (kind, ids.into_iter().map(String::from).collect()))
+            .collect();
+        backup.complete(read(store)?);
+
+        let data = &backup.data;
+        let files = data.tracks.iter().filter(|t| is_file(&self.sources, t));
+        let new: Vec<_> = files
+            .map(|t| &t.id)
+            .chain(data.albums.iter().map(|(_, a)| &a.id))
+            .chain(data.artists.iter().map(|(_, a)| &a.id))
+            .map(|id| (id.clone().into_bytes(), Some(Vec::new())))
+            .collect();
+        let new_records = !(data.tracks.is_empty() && new.is_empty());
+        replace_all(store, data, Records::from([(TREE_RESTORED, new)]))?;
+
+        let entries = self.count(named)?;
+        drop((user_data, grouping));
+        if new_records && let Err(e) = groups::regroup(store, 0) {
+            // done again at the next start or scan
+            tracing::warn!("library: albums of the restored tracks not made: {e}");
+        }
+        self.invalidate();
+        self.changes.playlists();
+        if new_records {
+            self.changes.database();
+        }
+        Ok(Restored {
+            message: backup.message(&entries),
+            restored: backup.kinds,
+            entries,
+        })
+    }
+
+    fn count(
+        &self,
+        named: Vec<(&'static str, Vec<String>)>,
+    ) -> Result<BTreeMap<&'static str, Entries>> {
+        let waiting = waiting_ids(&self.covers)?;
+        let trees = [TREE_TRACKS, TREE_ALBUMS, TREE_ARTISTS].map(|name| self.tree(name));
+        let mut entries = BTreeMap::new();
+        for (kind, ids) in named {
+            let mut e = Entries {
+                saved: ids.len(),
+                ..Default::default()
+            };
+            for id in ids {
+                let mut known = false;
+                for tree in &trees {
+                    known |= tree.contains_key(&id).map_err(se)?;
+                }
+                e.waiting += usize::from(waiting.contains(&id));
+                e.not_found += usize::from(!known);
+            }
+            entries.insert(kind, e);
+        }
+        Ok(entries)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reads a backup that has these records only.
+    fn read_records(mut text: impl Read) -> Result<UserBackup> {
+        let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
+        std::io::copy(&mut text, &mut gz).unwrap();
+        UserBackup::read(&[(RECORDS.into(), gz.finish().unwrap())])
+    }
+
+    #[test]
+    fn damaged_or_endless_records_are_refused_1165() {
+        let none = br#"{"tracks":[],"albums":[],"artists":[]}"#;
+        assert!(read_records(&none[..]).is_ok());
+        assert!(read_records(&none[..9]).is_err());
+        // good, then more spaces than the limit
+        let spaces = std::io::repeat(b' ').take(MAX_RECORDS_BYTES);
+        assert!(read_records(spaces.chain(&none[..])).is_err());
+
+        let long = "x".repeat(MAX_KEY_BYTES + 1);
+        for uri in ["", &long] {
+            let t = Track::new(uri.into(), "s".into());
+            let records = serde_json::json!({"tracks": [t], "albums": [], "artists": []});
+            assert!(read_records(records.to_string().as_bytes()).is_err());
+        }
+    }
+}

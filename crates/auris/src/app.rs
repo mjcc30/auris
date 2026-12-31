@@ -16,18 +16,22 @@ use crate::cli::ServeArgs;
 use crate::config::AppConfig;
 use crate::launch::{already_running, local_url, open_browser};
 use crate::reload::{Reloader, server_control};
+use crate::restore;
 
 /// Starts the full server (blocks until Ctrl-C).
 /// Not mutation-tested: excluded in .cargo/mutants.toml (exclude_re) —
 /// a blocking serve loop cannot be unit-tested.
 pub async fn run_serve(args: ServeArgs) -> Result<()> {
     // `file` is what may be written back; `config` is what runs (#598)
-    let file = AppConfig::load(args.data_dir.clone())?;
-    let mut config = file.clone();
-    config.apply_env();
-
-    // overrides: CLI > env > file
-    args.apply_to(&mut config);
+    let load = || -> Result<_> {
+        let file = AppConfig::load(args.data_dir.clone())?;
+        let mut config = file.clone();
+        config.apply_env();
+        // overrides: CLI > env > file
+        args.apply_to(&mut config);
+        Ok((file, config))
+    };
+    let (mut file, mut config) = load()?;
     let override_device = args.device.clone();
 
     // Single instance: if an Auris is already running on this port, we just open
@@ -42,10 +46,14 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
         return Ok(());
     }
 
-    let reloader = Arc::new(Reloader::new(args.clone(), config.clone()));
-
     // before AURIS_DATA_DIR is set below
     let start_dir = crate::config::start_dir(args.data_dir.clone());
+    // not earlier: a running Auris may be in the middle of a restore
+    if restore::finish_config(&start_dir) {
+        (file, config) = load()?;
+    }
+    let reloader = Arc::new(Reloader::new(args.clone(), config.clone()));
+
     let data_dir = config.resolve_data_dir();
     std::fs::create_dir_all(&data_dir).context("création du data-dir")?;
     // Export the resolved data-dir (--data-dir or default) for the sub-crates that
@@ -120,6 +128,7 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     tracing::info!("{} source(s) configurée(s)", sources.list().len());
 
     let library = Arc::new(Library::open(&data_dir, sources.clone())?);
+    restore::finish_user_data(&start_dir, &data_dir, &library);
     tracing::info!("bibliothèque: {} pistes indexées", library.track_count());
 
     let settings = Arc::new(RwLock::new(config.settings.clone()));

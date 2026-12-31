@@ -10,7 +10,7 @@ use auris_sources::SourcesManager;
 use crate::covers::CoverStore;
 use crate::{
     Library, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_BY_URI,
-    TREE_TRACKS, dec, enc, groups, se,
+    TREE_TRACKS, dec, enc, groups, relink, se,
 };
 
 impl Library {
@@ -290,6 +290,7 @@ pub(crate) async fn probe_and_store(
 
     by_uri.insert(uri.as_bytes(), enc(&t.id)?).map_err(se)?;
     tracks.insert(t.id.as_bytes(), enc(&t)?).map_err(se)?;
+    relink::found(db, &t.id)?;
     // last: a full disk costs the picture, not the track
     match &meta.cover {
         Some(c) => covers.put(&t.id, c)?,

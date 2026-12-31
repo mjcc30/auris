@@ -27,13 +27,17 @@ mod match_overrides;
 mod migrate;
 mod playlists;
 mod ratings;
+mod relink;
+mod restore;
 mod scan;
 mod search;
 mod shares;
 mod smart;
 mod snapshot;
+mod user_data;
 pub use changes::LibraryChanges;
 pub use covers::CoverPart;
+pub use restore::{Entries, PENDING_RESTORE, Restored, UserBackup, remove_pending};
 pub use scan::{ScanPhase, ScanStatus};
 pub use search::SEARCH_CAP;
 pub use smart::eval_smart_tracks;
@@ -69,6 +73,8 @@ const TREE_APP_QUEUE: &str = "app_queue";
 /// Ratings and bookmarks of the Subsonic apps (#1086).
 const TREE_RATINGS: &str = "ratings";
 const TREE_BOOKMARKS: &str = "bookmarks";
+/// Ids of the records of a backup whose music no scan has found yet, see `relink`.
+const TREE_RESTORED: &str = "restored";
 
 /// Memoization of aggregated lists: avoids re-reading/sorting/decoding the whole index
 /// sled on every UI request (16k tracks = several tens of ms, felt as
@@ -88,11 +94,6 @@ pub struct Library {
     sources: Arc<SourcesManager>,
     scan_status: Arc<Mutex<ScanStatus>>,
     memo: Arc<Mutex<Memos>>,
-    /// Held from the reading of the history to its writing on disk: an app back
-    /// online sends its plays all at once.
-    history_writing: Mutex<()>,
-    /// The same for the skips, apart: "next" must not wait for the disk.
-    skips_writing: Mutex<()>,
     changes: changes::Changes,
     /// Owns the `match_overrides` store handed (weakly) to the sources (#832):
     /// dropping the library releases the sled lock on the data dir.
@@ -149,13 +150,15 @@ impl Library {
             TREE_APP_QUEUE,
             TREE_RATINGS,
             TREE_BOOKMARKS,
+            TREE_RESTORED,
         ] {
             db.open_tree(t).map_err(se)?;
         }
-        let store: Arc<dyn MatchOverrides> =
-            Arc::new(match_overrides::SledMatchOverrides::open(&db)?);
-        sources.set_match_overrides(&store);
         let covers = Arc::new(covers::CoverStore::open(data_dir, &db)?);
+        let writing = covers.choices_writing.clone();
+        let store: Arc<dyn MatchOverrides> =
+            Arc::new(match_overrides::SledMatchOverrides::open(&db, writing)?);
+        sources.set_match_overrides(&store);
         migrate::spawn(data_dir, &covers);
         let memo = Arc::new(Mutex::new(Memos::default()));
         groups::spawn(&covers, &memo)?;
@@ -166,8 +169,6 @@ impl Library {
             sources,
             scan_status: Arc::new(Mutex::new(ScanStatus::default())),
             memo,
-            history_writing: Mutex::new(()),
-            skips_writing: Mutex::new(()),
             changes: Default::default(),
             _match_overrides: store,
         })

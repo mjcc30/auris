@@ -1,7 +1,7 @@
 //! What the Subsonic apps keep in the library (#1086).
 
-use auris_core::{AppQueue, Track};
-use auris_library::Library;
+use auris_core::{AppQueue, Bookmark, Track};
+use auris_library::{Library, UserBackup};
 
 mod common;
 use common::{open, scan, tmp, write_mp3};
@@ -109,12 +109,22 @@ fn ratings_and_bookmarks_survive_a_restart_and_are_restored() {
     lib.delete_bookmark("none").unwrap();
 
     // a restore replaces what is there
-    lib.restore_ratings(&[("c".to_string(), 1)].into()).unwrap();
-    lib.restore_bookmarks(std::slice::from_ref(&first)).unwrap();
+    let restore = |ratings: &str, bookmarks: &[Bookmark]| {
+        let files = [
+            ("data/ratings.json".into(), ratings.into()),
+            (
+                "data/bookmarks.json".into(),
+                serde_json::to_vec(bookmarks).unwrap(),
+            ),
+        ];
+        let backup = UserBackup::read(&files).unwrap();
+        lib.restore_user_data(backup).unwrap();
+    };
+    restore(r#"{"c":1}"#, std::slice::from_ref(&first));
     assert_eq!(lib.ratings(), [("c".to_string(), 1)].into());
     assert_eq!(lib.bookmarks(), std::slice::from_ref(&first));
-    lib.restore_bookmarks(&[]).unwrap();
-    assert!(lib.bookmarks().is_empty());
+    restore("{}", &[]);
+    assert!(lib.ratings().is_empty() && lib.bookmarks().is_empty());
     drop(lib);
     let _ = std::fs::remove_dir_all(&root);
 }

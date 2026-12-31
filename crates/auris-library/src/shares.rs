@@ -65,12 +65,4 @@ impl Library {
         tree.save([(token, None)])?;
         Ok(true)
     }
-
-    /// Adds/replaces share links (backup restore).
-    pub fn restore_shares(&self, ss: &[ShareLink]) -> Result<()> {
-        let _keeping = self.keeping();
-        let record = |s: &ShareLink| Ok((s.token.clone(), Some(enc(s)?)));
-        let records: Result<Vec<_>> = ss.iter().map(record).collect();
-        self.tree(TREE_SHARES).save(records?)
-    }
 }

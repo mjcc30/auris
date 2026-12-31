@@ -11,6 +11,7 @@ mod control;
 mod launch;
 mod reload;
 mod remote;
+mod restore;
 
 use std::io::Write;
 use std::sync::{Arc, Mutex, PoisonError};
