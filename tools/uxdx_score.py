@@ -32,8 +32,8 @@ Artifacts (dir given by --artifacts, default ui/uxdx-artifacts):
   bundle.json       {"first_screen_gzip_bytes":int}
   coverage.json     {"statements":pct,"branches":pct,"functions":pct,"lines":pct}
                     (vitest coverage-summary.json "total" shape also accepted)
-  storybook-coverage.json  optional nyc json-summary of the storybook
-                    test-runner coverage (--coverage); blended with coverage.json
+  storybook-coverage.json  optional coverage-summary.json of the story tests
+                    (test-storybook --coverage); blended with coverage.json
   i18n.json         {"ok":bool}
   comments-en.json  {"ok":bool}
 
@@ -215,8 +215,8 @@ def _coverage_mean(src) -> float:
 
 def score_coverage(data, storybook=None):
     """Mean of statements/branches/functions/lines pct. `data` is the vitest
-    coverage; `storybook` is the optional nyc json-summary produced by the
-    storybook test-runner (--coverage). When both are present the entry score
+    coverage; `storybook` is the optional json-summary of the story tests
+    (test-storybook --coverage). When both are present the entry score
     is the mean of the two sources (unit tests + interaction tests); a missing
     or malformed source is skipped, and the entry is "missing" only when no
     source is usable."""
