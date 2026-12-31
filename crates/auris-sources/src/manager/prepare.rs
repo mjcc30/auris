@@ -92,6 +92,7 @@ impl SourcesManager {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+    use std::time::Duration;
 
     use async_trait::async_trait;
     use auris_core::{BrowseEntry, Source};
@@ -272,5 +273,131 @@ mod tests {
         let copy = found_copy(&mgr, "src://dz/track/1", async { Ok(wanted_track()) });
         assert!(copy.await.is_err(), "the recorder finds nothing");
         assert_eq!(*prepared.lock().unwrap(), ["search Artist title"]);
+    }
+
+    /// A YouTube source whose yt-dlp takes a second and notes when it starts
+    /// and ends. `AURIS_YTDLP` is held for the whole test.
+    struct SlowSearch {
+        mgr: SourcesManager,
+        id: String,
+        runtime: tokio::runtime::Runtime,
+        dir: std::path::PathBuf,
+        _env: crate::test_env::TestEnv,
+    }
+
+    impl SlowSearch {
+        fn start() -> Self {
+            let dir = std::env::temp_dir().join(format!("auris-search-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let (tool, runs) = (dir.join("yt-dlp.cmd"), dir.join("runs"));
+            let runs = runs.display();
+            let body = if cfg!(windows) {
+                format!(
+                    "@echo off\r\necho start>> \"{runs}\"\r\nping -n 2 127.0.0.1 > nul\r\n\
+                     echo end>> \"{runs}\"\r\necho a^|Artist - First\r\necho b^|Artist - Second\r\n"
+                )
+            } else {
+                format!(
+                    "#!/bin/sh\necho start >> \"{runs}\"\nsleep 1\necho end >> \"{runs}\"\n\
+                     echo 'a|Artist - First'\necho 'b|Artist - Second'\n"
+                )
+            };
+            crate::test_script::write_script(&tool, &body);
+            let mut env = crate::test_env::TestEnv::lock();
+            env.set("AURIS_YTDLP", &tool);
+            // its own id: what is kept of a search given up outlives a test
+            let id = uuid::Uuid::new_v4().to_string();
+            let youtube = serde_json::from_str(r#"{"kind":"youtube"}"#).unwrap();
+            SlowSearch {
+                mgr: SourcesManager::new(vec![Source {
+                    id: id.clone(),
+                    name: "YouTube".into(),
+                    kind: youtube,
+                    enabled: true,
+                }])
+                .unwrap(),
+                id,
+                runtime: tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap(),
+                dir,
+                _env: env,
+            }
+        }
+
+        fn video(&self, id: &str) -> String {
+            format!("src://{}/video/{id}", self.id)
+        }
+
+        fn runs(&self) -> String {
+            let runs = std::fs::read_to_string(self.dir.join("runs")).unwrap_or_default();
+            runs.split_whitespace().collect::<Vec<_>>().join(" ")
+        }
+
+        /// What `open_uri` does for a Spotify or Deezer track, once read.
+        async fn copy_of(&self, title: &str) -> Result<String> {
+            let _one_at_a_time = self.mgr.spotify_resolving.lock().await;
+            let want = SpotifyTrack {
+                title: title.into(),
+                ..wanted_track()
+            };
+            found_copy(&self.mgr, title, async { Ok(want) }).await
+        }
+
+        /// Drops `opening` once yt-dlp runs, as a Next does.
+        fn give_up_running<T>(&self, opening: impl Future<Output = T>) {
+            let started = async {
+                while self.runs().is_empty() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            self.runtime.block_on(async {
+                tokio::select! {
+                    _ = opening => panic!("over before it was given up"),
+                    _ = started => {}
+                }
+            });
+        }
+    }
+
+    impl Drop for SlowSearch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn a_search_given_up_ends_before_the_next_one_starts_1014() {
+        let slow = SlowSearch::start();
+        slow.give_up_running(slow.copy_of("First"));
+        let copy = slow.runtime.block_on(slow.copy_of("Second"));
+        assert_eq!(slow.runs(), "start end start end");
+        assert_eq!(copy.unwrap(), slow.video("b"));
+    }
+
+    /// Next while the preload of the next track is still searching it.
+    #[test]
+    fn a_search_given_up_answers_for_the_same_track_1014() {
+        let slow = SlowSearch::start();
+        slow.give_up_running(slow.copy_of("First"));
+        // given up while it waits: it never starts
+        let waiting = slow.copy_of("Second");
+        let waited = slow
+            .runtime
+            .block_on(async { tokio::time::timeout(Duration::from_millis(100), waiting).await });
+        assert!(waited.is_err());
+        let copy = slow.runtime.block_on(slow.copy_of("First"));
+        assert_eq!(slow.runs(), "start end");
+        assert_eq!(copy.unwrap(), slow.video("a"));
+    }
+
+    #[test]
+    fn a_link_given_up_is_read_before_the_next_search_starts_1014() {
+        let slow = SlowSearch::start();
+        slow.give_up_running(slow.mgr.open_uri(&slow.video("dQw4w9WgXcQ")));
+        let copy = slow.runtime.block_on(slow.copy_of("Second"));
+        assert_eq!(slow.runs(), "start end start end");
+        assert_eq!(copy.unwrap(), slow.video("b"));
     }
 }

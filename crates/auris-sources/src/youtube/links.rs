@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use auris_core::{AurisError, MutexExt, Result};
 
+use super::one_call::one_call;
 use crate::http::{HttpFile, HttpSource};
 
 /// Life of a link that carries no `expire` parameter.
@@ -99,6 +100,7 @@ impl LinkCache {
                 None => {}
             }
         }
+        let _one_call = one_call();
         let url = resolve()?;
         let until = valid_until(&url, now);
         if now < until {

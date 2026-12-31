@@ -22,6 +22,7 @@
 
 mod links;
 mod listing;
+mod one_call;
 
 use std::sync::Arc;
 
@@ -30,8 +31,9 @@ use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind, public_lin
 
 use links::{LinkCache, open_whole};
 use listing::list_sync;
-pub(crate) use listing::search_sync;
+use listing::search_sync;
 pub use listing::{encode_query, parse_line, root_target, search_target};
+pub(crate) use one_call::search_copy;
 
 use crate::manager::prepare::{WantedWhileHeld, cancel_flag, check_wanted};
 use crate::{SeekRead, SourceBackend, http::HttpSource};
