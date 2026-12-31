@@ -30,7 +30,8 @@ export const RepliSurIcone: Story = {
 
 /** Broken local URL falls back to the external image after onError. */
 export const RepliExterne: Story = {
-  args: { local: "/missing-cover.png", fallback: "/icon-192.png", icon: "note" },
+  // Broken without a request: a missing file takes the busy dev server over a second to answer.
+  args: { local: "data:,", fallback: "/icon-192.png", icon: "note" },
   play: async ({ canvasElement }) => {
     const img = canvasElement.querySelector("img");
     await expect(img).not.toBeNull();

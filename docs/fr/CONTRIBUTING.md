@@ -28,7 +28,7 @@ cargo install cocogitto cargo-llvm-cov   # outils de CI en local (optionnel)
 2. Créez une branche nommée `type/court-desc` : `feat/lecture-smb`, `fix/seek-dsd`, `docs/api`...
    - **Refacto = branche dédiée** `refactor/<scope>` (ex. `refactor/ui-vues`), jamais directement sur `main`.
 3. **TDD** : écrivez le test qui échoue, puis le code qui le fait passer (red → green → refactor).
-   - Tout nouveau code logique dans `auris-core`, `auris-sources`, `auris-player`, `auris-library`, `auris-web`, `auris-updater` doit arriver **avec** ses tests (`#[cfg(test)]` ou `tests/`).
+   - Tout nouveau code logique dans `auris-core`, `auris-sources`, `auris-player`, `auris-store`, `auris-library`, `auris-web`, `auris-updater` doit arriver **avec** ses tests (`#[cfg(test)]` ou `tests/`).
    - **Refacto sans régression** : extraire la logique pure dans un module testable, le couvrir par des tests unitaires, puis déplacer le code ; les tests de non-régression (unitaires + e2e UI) doivent passer **avant et après** chaque commit. Exemples de référence : `crates/auris-player/src/queue.rs`, `crates/auris-web/src/util.rs`, `ui/src/player.ts`, `ui/src/queue.ts`.
    - `cargo test` doit être vert sur votre branche, sans exception.
 4. Ouvrez une PR vers `main` (voir `.github/PULL_REQUEST_TEMPLATE.md`).
@@ -85,18 +85,14 @@ les versions.
   `"1. Composants/<Nom>"`, `satisfies Meta<typeof Composant>`, états couverts par des
   play functions (`storybook/test` : `expect`, `within`, `userEvent`, `fn`) qui servent
   aussi de tests d'interaction. Lancer le dev server : `npm run storybook` (port 6006).
-  Lancer les tests sur le build statique avec couverture :
-  `npm run build-storybook && npx test-storybook --url http://127.0.0.1:6006 --coverage --coverageDirectory coverage/storybook --json --outputFile sb-results.json`
-  (servir d'abord `storybook-static/` sur le port 6006). L'instrumentation est faite par
-  `vite-plugin-istanbul` dans `.storybook/main.ts` (ne PAS utiliser
-  `@storybook/addon-coverage` : son preset vite exclut `**/*.stories.*` et casse
-  l'instrumentation des composants définis inline dans les stories). Accessibilité :
-  l'addon a11y est en `test: "error"` (`ui/.storybook/preview.tsx`) donc le test-runner
-  échoue sur toute violation axe, et le hook `postVisit` de `ui/.storybook/test-runner.ts`
-  écrit un rapport axe JSON par story dans `ui/storybook-axe/`. En CI (job `storybook`),
-  ces rapports + `coverage/storybook/coverage-summary.json` + `sb-results.json` sont
-  publiés dans l'artifact `storybook-artifacts` ; le job `uxdx-score` en extrait
-  `storybook-coverage.json` pour la moyenne avec la couverture vitest (entrée `coverage`
+  Lancer les tests des stories avec couverture : `npm run test-storybook -- --coverage`
+  (`@storybook/addon-vitest` dans Chromium, config `ui/vitest.storybook.config.ts`, sans
+  build ni serveur préalable). La couverture utilise istanbul (v8 perd les positions des
+  fichiers de stories sous Linux) et compte les stories. Accessibilité : l'addon a11y est
+  en `test: "error"` (`ui/.storybook/preview.tsx`), donc toute violation axe fait échouer
+  la story. En CI (job `storybook`), `sb-results.json` (rapport axe de chaque story) et
+  `storybook-coverage.json` sont publiés dans l'artifact `storybook-artifacts` ; le job
+  `uxdx-score` fait la moyenne de cette couverture avec celle de vitest (entrée `coverage`
   du score, voir [UXDX-SCORE.md](UXDX-SCORE.md)).
 
 ## 5. Revue

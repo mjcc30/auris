@@ -22,6 +22,7 @@
 
 mod links;
 mod listing;
+mod one_call;
 
 use std::sync::Arc;
 
@@ -30,10 +31,11 @@ use auris_core::{AurisError, BrowseEntry, Result, Source, SourceKind, public_lin
 
 use links::{LinkCache, open_whole};
 use listing::list_sync;
-pub(crate) use listing::search_sync;
+use listing::search_sync;
 pub use listing::{encode_query, parse_line, root_target, search_target};
+pub(crate) use one_call::search_copy;
 
-use crate::manager::prepare::{cancel_flag, check_wanted};
+use crate::manager::prepare::{WantedWhileHeld, cancel_flag, check_wanted};
 use crate::{SeekRead, SourceBackend, http::HttpSource};
 
 const WATCH: &str = "https://www.youtube.com/watch?v=";
@@ -285,10 +287,16 @@ impl SourceBackend for YoutubeSource {
         let video_id = video_id_of(rel_path)?;
         let (links, http) = (self.links.clone(), self.http.clone());
         let selector = format_selector(&self.quality);
+        let held = WantedWhileHeld::default();
+        let given_up = held.0.clone();
         let file = crate::blocking(move || {
             links.open_link(
                 &video_id,
-                || resolve_link(&video_id, &selector),
+                || {
+                    // may have waited behind another extraction (#1014)
+                    check_wanted(&given_up)?;
+                    resolve_link(&video_id, &selector)
+                },
                 |url| open_whole(&http, url),
             )
         })

@@ -439,14 +439,14 @@ fn crossfade(p: &Player, secs: f64) {
 fn a_crossfade_with_a_short_track_goes_on_to_the_end_1074() {
     let s = |secs: f64| (frames(secs), frames(secs));
     let lists = [
-        // a track alone until the fade, then the next one: 5 + 2 + 5
+        // a fade of half the short track (#1141), none after it: 7 + 2 + 5
         (
             "short in the middle",
             vec![s(8.0), s(2.0), s(5.0)],
             3.0,
-            12.0,
+            14.0,
         ),
-        ("short at the end", vec![s(8.0), s(2.0)], 3.0, 7.0),
+        ("short at the end", vec![s(8.0), s(2.0)], 3.0, 9.0),
         (
             "shorter than announced",
             vec![(frames(4.5), frames(6.0)), s(4.0), s(4.0)],

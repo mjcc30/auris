@@ -35,6 +35,7 @@ impl Decoder {
             cmd_tx,
             join: None,
             ended: ended.clone(),
+            opening: Arc::default(),
         };
         let decoder = Self {
             ring,
@@ -127,6 +128,7 @@ impl Scene {
             let frames = chunk.data.frames(2) as u64;
             self.engine.frames_out.fetch_add(frames, Ordering::SeqCst);
         }
+        self.engine.maybe_finalize_pending();
         self.engine.follow_queued();
         self.engine.release_faded();
     }
@@ -363,7 +365,6 @@ fn automix_follows_a_track_that_ends_early_1082() {
     s.engine.maybe_finalize_pending();
     assert!(!s.engine.next_is_queued(), "far from the fade");
     s.engine.handle_worker_msg(WorkerMsg::EndOfTrack);
-    s.engine.maybe_finalize_pending();
     s.until("never started", |s| s.shown() == Some(1));
 }
 
@@ -416,6 +417,50 @@ fn a_failure_told_with_the_opening_waits_for_its_turn_1082() {
     s.until("the fade never started", |s| s.shown() == Some(1));
     s.engine.read_workers();
     assert!(s.engine.pending_skip.is_some(), "its failure is lost");
+}
+
+/// Opened while the listener pauses, the next track was thrown away, to be
+/// downloaded again after the pause.
+#[test]
+fn a_next_track_opened_during_a_pause_waits_1141() {
+    let mut s = Scene::new();
+    s.engine.drop_next();
+    lock::write(&s.engine.state).status = PlayStatus::Paused;
+    s.next = open_next(&mut s.engine);
+    assert!(s.engine.next_is_queued());
+    assert!(!s.next.stopped());
+    lock::write(&s.engine.state).status = PlayStatus::Playing;
+    s.first.push(0.5, 10.0);
+    s.until("the fade never started", |s| s.shown() == Some(1));
+}
+
+/// Only what comes from a server is opened early: a file of this machine is as
+/// before, and a sound card would be played as late as it was opened early.
+#[test]
+fn only_a_server_is_opened_early_1141() {
+    let disk = auris_core::Source::new_local("disk", ".");
+    let file = format!("src://{}/a.flac", disk.id);
+    let card = r#"{"id":"in","name":"in","enabled":true,"kind":"linein"}"#;
+    let card = serde_json::from_str(card).unwrap();
+    let sources = Arc::new(SourcesManager::new(vec![disk, card]).unwrap());
+    // `left` seconds before the end of a track of 60 s, crossfade of 3 s
+    let opened = |uri: &str, left: u64| {
+        let mut engine = preload_test_engine(uri);
+        engine.sources = sources.clone();
+        engine.crossfade_ms.store(3_000, Ordering::SeqCst);
+        lock::write(&engine.state).duration_secs = 60.0;
+        let sent = &engine.mixer.as_ref().unwrap().frames_pushed;
+        sent.store((60 - left) * 44_100, Ordering::SeqCst);
+        engine.maybe_preload();
+        let opened = engine.pending_next.is_some();
+        engine.stop_playback();
+        opened
+    };
+    assert!(!opened(&file, 5));
+    assert!(opened(&file, 4));
+    assert!(!opened("src://in/line", 5));
+    assert!(!opened("http://127.0.0.1:9/a.flac", 14));
+    assert!(opened("http://127.0.0.1:9/a.flac", 13));
 }
 
 /// The next track is in the middle of a slow download.
