@@ -199,6 +199,8 @@ impl SpotHub {
         let mut cmd = Command::new(&self.bin);
         cmd.args(&args)
             .env(EVENT_KEY_ENV, &self.event_key)
+            // librespot reads its password there too, and stops with one
+            .env_remove("LIBRESPOT_PASSWORD")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);

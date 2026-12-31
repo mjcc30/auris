@@ -201,6 +201,11 @@ mod tests {
         };
         let args = started.log.join("\n");
         assert!(args.contains("--onevent") && !args.contains(&key), "{args}");
+        // the password saved in the source stays out of the command line too
+        assert!(
+            !args.contains("--password") && !args.contains("secret"),
+            "{args}"
+        );
         while served.status().last_event.as_deref() != Some("playing") {
             let log = state.spotify.status().log;
             assert!(std::time::Instant::now() < deadline, "no event: {log:?}");

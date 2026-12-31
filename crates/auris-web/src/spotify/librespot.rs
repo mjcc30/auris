@@ -71,10 +71,8 @@ pub(super) fn build_args(
     } else {
         a.push("--username".to_string());
         a.push(cfg.username.trim().to_string());
-        if !cfg.password.is_empty() {
-            a.push("--password".to_string());
-            a.push(cfg.password.clone());
-        }
+        // never the password: other accounts can read a command line, and
+        // librespot 0.5 and later refuse to start with one (#991)
     }
     a
 }
@@ -115,7 +113,7 @@ mod tests {
         SpotifySettings {
             enabled: true,
             username: "user".into(),
-            password: "secret".into(),
+            password: "pass-word-991".into(),
             ..Default::default()
         }
     }
@@ -143,7 +141,8 @@ mod tests {
         assert!(joined.contains("--device-type speaker"));
         assert!(joined.contains("--bitrate 320"));
         assert!(joined.contains("--username user"));
-        assert!(joined.contains("--password secret"));
+        // other accounts can read the command line, and the log shows it (#991)
+        assert!(!joined.contains("--password") && !joined.contains(&c.password));
         assert!(joined.contains("--onevent"));
         assert!(joined.contains("ev.sh"));
         assert!(joined.contains("--cache"));
