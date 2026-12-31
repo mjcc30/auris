@@ -1,6 +1,8 @@
 //! The switch of the MPD server (#1087): off closes the port and ends the
 //! connections, on opens it again, and a port taken by another program is told.
 
+mod mpd_common;
+
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,6 +13,7 @@ use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
 use auris_web::{AppState, router};
+use mpd_common::Port;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use tokio::net::TcpStream;
@@ -21,12 +24,8 @@ struct Server {
     state: AppState,
     mpd: SocketAddr,
     root: std::path::PathBuf,
-}
-
-/// A port of the loopback that nothing uses.
-fn free_port() -> SocketAddr {
-    let l = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    l.local_addr().unwrap()
+    /// Given back once the server is closed.
+    _reserved: Port,
 }
 
 impl Server {
@@ -42,7 +41,8 @@ impl Server {
             ..Default::default()
         }));
         let state = AppState::new(engine, library, sources, updater, root.clone());
-        let mpd = free_port();
+        let port = Port::take();
+        let mpd = SocketAddr::from((Ipv4Addr::LOCALHOST, port.number));
         state.mpd.listen_on(mpd);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -56,6 +56,7 @@ impl Server {
             state,
             mpd,
             root,
+            _reserved: port,
         }
     }
 
