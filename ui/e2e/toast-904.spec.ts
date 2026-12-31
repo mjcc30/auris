@@ -52,6 +52,15 @@ test.describe("toast (#904)", () => {
     }).toBeLessThanOrEqual(0);
   });
 
+  test("on a phone a long toast keeps the same margin on both sides", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await event("error", "ouverture http://127.0.0.1:9/broken.flac: erreur reseau: error sending request");
+    const toast = page.locator(".toast-region .toast");
+    await expect(toast).toBeVisible();
+    const box = (await toast.boundingBox())!;
+    expect([box.x, 390 - box.x - box.width]).toEqual([16, 16]);
+  });
+
   // What the engine sends, in one call, when it skips a track that failed.
   test("the info that follows an error leaves it readable, one below the other", async ({ page }) => {
     await event("error", "flux interrompu");

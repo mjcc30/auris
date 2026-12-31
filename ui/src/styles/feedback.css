@@ -1,7 +1,7 @@
 /* ---------- Toast ---------- */
 
 /* #904: the region holds the place, so it can stay empty in the page. */
-.toast-region { position: fixed; right: 16px; bottom: calc(var(--player-h) + var(--tabbar-h) + 16px); z-index: 100; max-width: 420px; }
+.toast-region { position: fixed; right: 16px; bottom: calc(var(--player-h) + var(--tabbar-h) + 16px); z-index: 100; max-width: min(420px, 100% - 32px); }
 .toast {
   background: var(--surface-high);
   border: 1px solid var(--border);
