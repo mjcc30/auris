@@ -278,9 +278,7 @@ impl SourceBackend for YoutubeSource {
         let src_id = self.source.id.clone();
         let rel = rel_path.to_string();
         let music_only = self.music_only;
-        tokio::task::spawn_blocking(move || list_sync(&src_id, &rel, music_only))
-            .await
-            .map_err(|e| AurisError::other(format!("youtube list (join): {e}")))?
+        crate::blocking(move || list_sync(&src_id, &rel, music_only)).await?
     }
 
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
@@ -289,7 +287,7 @@ impl SourceBackend for YoutubeSource {
         let selector = format_selector(&self.quality);
         let held = WantedWhileHeld::default();
         let given_up = held.0.clone();
-        let file = tokio::task::spawn_blocking(move || {
+        let file = crate::blocking(move || {
             links.open_link(
                 &video_id,
                 || {
@@ -300,8 +298,7 @@ impl SourceBackend for YoutubeSource {
                 |url| open_whole(&http, url),
             )
         })
-        .await
-        .map_err(|e| AurisError::other(format!("youtube open (join): {e}")))??;
+        .await??;
         Ok(Box::new(file))
     }
 
@@ -310,7 +307,7 @@ impl SourceBackend for YoutubeSource {
         let links = self.links.clone();
         let selector = format_selector(&self.quality);
         let cancelled = cancel_flag();
-        tokio::task::spawn_blocking(move || {
+        crate::blocking(move || {
             links
                 .get_or_resolve(&video_id, std::time::SystemTime::now(), || {
                     // may have waited behind another extraction (#869)
@@ -319,17 +316,14 @@ impl SourceBackend for YoutubeSource {
                 })
                 .map(drop)
         })
-        .await
-        .map_err(|e| AurisError::other(format!("youtube prepare (join): {e}")))?
+        .await?
     }
 
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
         let src_id = self.source.id.clone();
         let q = query.to_string();
         let music_only = self.music_only;
-        tokio::task::spawn_blocking(move || search_sync(&src_id, &q, music_only))
-            .await
-            .map_err(|e| AurisError::other(format!("youtube search (join): {e}")))?
+        crate::blocking(move || search_sync(&src_id, &q, music_only)).await?
     }
 }
 

@@ -105,7 +105,7 @@ pub(super) async fn resolve(ctx: &Ctx<'_>, uri: &str) -> CmdResult<(Vec<Track>, 
     if !trusted {
         let (sources, wanted) = (state.sources.clone(), uri.clone());
         let handle = tokio::runtime::Handle::current();
-        let stat = tokio::task::spawn_blocking(move || handle.block_on(sources.stat(&wanted)));
+        let stat = auris_sources::blocking(move || handle.block_on(sources.stat(&wanted)));
         if !matches!(stat.await, Ok(Ok(_))) {
             return Err(unknown());
         }

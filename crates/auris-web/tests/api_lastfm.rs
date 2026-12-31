@@ -219,7 +219,7 @@ async fn spawn_server(
     }));
     let mut state = AppState::new(engine, library.clone(), sources, updater, root.clone());
     // no Wikipedia bio in tests
-    state.ext_http = Some(Arc::new(|_| None));
+    state.ext_http = Some(Arc::new(|_| Err(Some(404))));
     {
         let mut s = state.settings.write().unwrap();
         s.lastfm = LastfmSettings {

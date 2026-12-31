@@ -69,7 +69,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
-panic = "abort"
+# no `panic = "abort"`: `auris_core::contain` needs the stack to unwind (#1129)
 
 [profile.release.package.auris]
 opt-level = 3

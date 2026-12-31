@@ -16,7 +16,7 @@ use super::radio_track;
 use crate::{ApiResult, AppState};
 
 /// Server of the public radio-browser.info directory (mirror de1).
-const DIR_BASE: &str = "https://de1.api.radio-browser.info/json";
+pub(super) const DIR_BASE: &str = "https://de1.api.radio-browser.info/json";
 
 /// Directory entries exposed to the UI.
 #[derive(Debug, Serialize)]

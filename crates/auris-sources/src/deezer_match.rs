@@ -52,9 +52,7 @@ pub(crate) fn wanted(uri: &str, t: &Value) -> Option<SpotifyTrack> {
 pub(crate) async fn full_copy(manager: &SourcesManager, uri: &str, id: &str) -> Result<String> {
     let id = id.to_string();
     let want = async {
-        let body = tokio::task::spawn_blocking(move || crate::deezer::track_json(&id))
-            .await
-            .map_err(|e| AurisError::other(format!("deezer (join): {e}")))??;
+        let body = crate::blocking(move || crate::deezer::track_json(&id)).await??;
         wanted(uri, &body)
             .ok_or_else(|| AurisError::other(format!("deezer: titre sans nom : {uri}")))
     };

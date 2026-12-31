@@ -130,7 +130,7 @@ impl TrackFile {
             if left == Some(0) {
                 return Ok(None);
             }
-            let (piece, reader, left) = tokio::task::spawn_blocking(move || {
+            let (piece, reader, left) = auris_sources::blocking(move || {
                 read_piece(&mut *reader, &mut left).map(|piece| (piece, reader, left))
             })
             .await

@@ -9,7 +9,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use auris_core::{AurisError, LibraryStats, Track};
+use auris_core::{AurisError, LibraryStats, Track, contain};
 
 use crate::{ApiError, ApiResult, AppState};
 
@@ -149,8 +149,9 @@ async fn post_loudness_scan(State(s): State<AppState>) -> ApiResult<Json<serde_j
                 failed += 1;
                 continue;
             };
-            match auris_player::loudness::analyze_file(&path) {
-                Ok(lufs) if lufs.is_finite() => {
+            // a file that makes the decoder panic is one that failed (#1129)
+            match contain(|| auris_player::loudness::analyze_file(&path)) {
+                Ok(Ok(lufs)) if lufs.is_finite() => {
                     if lib.loudness_set(&t.id, lufs).is_ok() {
                         ok += 1;
                     } else {
