@@ -96,6 +96,11 @@ Each guide tells you **where the feature lives**, **how to test it step by step*
 
 **What to observe**: the instances in the group play **sample-accurately synchronized**; you can adjust each instance's volume independently.
 
+**With an access token** (#991): set the same one on every instance of the group. An instance
+with another token, or a version too old to be asked, is refused, and the message of the
+**Multiroom** view says why. The token is never sent to the other instances.
+See [the API](API.md#calls-between-two-auris-991).
+
 Screenshot: [screenshot-multiroom.png](../assets/screenshot-multiroom.png).
 
 ## UPnP/DLNA source

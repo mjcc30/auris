@@ -1,15 +1,32 @@
 //! REST handlers of `/api/multiroom/*`.
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path, State},
     response::IntoResponse,
+    routing::{delete, get, post},
 };
 
 use super::sync::{Receive, apply_receive, broadcast};
 use super::*;
 
-pub async fn get_state(State(s): State<AppState>) -> Json<MultiroomState> {
+/// `clock` and `receive` are called by another Auris: see `peer_auth`.
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/multiroom/state", get(get_state))
+        .route("/api/multiroom/clock", get(get_clock))
+        .route("/api/multiroom/groups", post(post_group))
+        .route("/api/multiroom/groups/{id}", delete(delete_group))
+        .route("/api/multiroom/groups/{id}/members", post(post_member))
+        .route("/api/multiroom/play", post(post_play))
+        .route("/api/multiroom/pause", post(post_pause))
+        .route("/api/multiroom/stop", post(post_stop))
+        .route("/api/multiroom/seek", post(post_seek))
+        .route("/api/multiroom/volume", post(post_volume))
+        .route("/api/multiroom/receive", post(post_receive))
+}
+
+async fn get_state(State(s): State<AppState>) -> Json<MultiroomState> {
     Json(MultiroomState {
         self_id: s.multiroom.self_id.clone(),
         self_name: crate::dlna_renderer::friendly_name(&s),
@@ -19,20 +36,20 @@ pub async fn get_state(State(s): State<AppState>) -> Json<MultiroomState> {
     })
 }
 
-pub async fn get_clock(State(_s): State<AppState>) -> Json<serde_json::Value> {
+async fn get_clock(State(_s): State<AppState>) -> Json<serde_json::Value> {
     Json(serde_json::json!({ "now_ms": now_ms() }))
 }
 
 #[derive(Deserialize)]
-pub struct GroupBody {
+struct GroupBody {
     name: String,
 }
 
-pub async fn post_group(State(s): State<AppState>, Json(b): Json<GroupBody>) -> Json<Group> {
+async fn post_group(State(s): State<AppState>, Json(b): Json<GroupBody>) -> Json<Group> {
     Json(s.multiroom.create_group(&b.name))
 }
 
-pub async fn delete_group(
+async fn delete_group(
     State(s): State<AppState>,
     Path(id): Path<String>,
 ) -> Json<serde_json::Value> {
@@ -40,7 +57,7 @@ pub async fn delete_group(
 }
 
 #[derive(Deserialize)]
-pub struct MemberBody {
+struct MemberBody {
     member: String,
     #[serde(default = "default_true")]
     add: bool,
@@ -50,7 +67,7 @@ fn default_true() -> bool {
     true
 }
 
-pub async fn post_member(
+async fn post_member(
     State(s): State<AppState>,
     Path(id): Path<String>,
     Json(b): Json<MemberBody>,
@@ -66,7 +83,7 @@ pub async fn post_member(
 }
 
 #[derive(Deserialize)]
-pub struct PlayBody {
+struct PlayBody {
     group: String,
     #[serde(default)]
     uri: Option<String>,
@@ -74,10 +91,7 @@ pub struct PlayBody {
     position: Option<f64>,
 }
 
-pub async fn post_play(
-    State(s): State<AppState>,
-    Json(b): Json<PlayBody>,
-) -> axum::response::Response {
+async fn post_play(State(s): State<AppState>, Json(b): Json<PlayBody>) -> axum::response::Response {
     // default uri = current track
     let uri = b.uri.or_else(|| s.engine.state().current.map(|t| t.uri));
     let position = b.position.unwrap_or_else(|| s.engine.state().position_secs);
@@ -92,11 +106,11 @@ pub async fn post_play(
 }
 
 #[derive(Deserialize)]
-pub struct GroupBody2 {
+struct GroupBody2 {
     group: String,
 }
 
-pub async fn post_pause(
+async fn post_pause(
     State(s): State<AppState>,
     Json(b): Json<GroupBody2>,
 ) -> axum::response::Response {
@@ -110,7 +124,7 @@ pub async fn post_pause(
     }
 }
 
-pub async fn post_stop(
+async fn post_stop(
     State(s): State<AppState>,
     Json(b): Json<GroupBody2>,
 ) -> axum::response::Response {
@@ -125,15 +139,12 @@ pub async fn post_stop(
 }
 
 #[derive(Deserialize)]
-pub struct SeekBody {
+struct SeekBody {
     group: String,
     secs: f64,
 }
 
-pub async fn post_seek(
-    State(s): State<AppState>,
-    Json(b): Json<SeekBody>,
-) -> axum::response::Response {
+async fn post_seek(State(s): State<AppState>, Json(b): Json<SeekBody>) -> axum::response::Response {
     match broadcast(&s, &b.group, "seek", None, Some(b.secs), None, None).await {
         Ok(rep) => Json(rep).into_response(),
         Err(e) => (
@@ -145,7 +156,7 @@ pub async fn post_seek(
 }
 
 #[derive(Deserialize)]
-pub struct VolumeBody {
+struct VolumeBody {
     group: String,
     /// targeted member (per-zone volume); absent = the whole group
     #[serde(default)]
@@ -153,7 +164,7 @@ pub struct VolumeBody {
     volume: u8,
 }
 
-pub async fn post_volume(
+async fn post_volume(
     State(s): State<AppState>,
     Json(b): Json<VolumeBody>,
 ) -> axum::response::Response {
@@ -177,7 +188,7 @@ pub async fn post_volume(
     }
 }
 
-pub async fn post_receive(
+async fn post_receive(
     State(s): State<AppState>,
     Json(r): Json<Receive>,
 ) -> axum::response::Response {

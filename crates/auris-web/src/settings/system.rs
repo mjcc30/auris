@@ -8,7 +8,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-use auris_core::{AurisError, Settings};
+use auris_core::{AurisError, RwLockExt, Settings};
 
 use crate::{ApiError, ApiResult, AppState, strip_ansi};
 
@@ -76,7 +76,7 @@ pub(super) async fn get_update(
     let updater = s.updater.clone();
     // #309: check_lenient never fails — a check error becomes a well-formed
     // UpdateInfo with the `error` field set (never "vundefined" in the UI).
-    let res = tokio::task::spawn_blocking(move || updater.check_lenient()).await;
+    let res = auris_sources::blocking(move || updater.check_lenient()).await;
     let info = match res {
         Ok(i) => i,
         Err(e) => auris_core::UpdateInfo::errored(
@@ -107,7 +107,7 @@ pub(super) async fn post_update_channel(
 /// install (#309): privileged helper on system installs, else systemctl.
 pub(super) async fn post_update_restart(State(s): State<AppState>) -> Json<serde_json::Value> {
     let updater = s.updater.clone();
-    let res = tokio::task::spawn_blocking(move || updater.restart_service()).await;
+    let res = auris_sources::blocking(move || updater.restart_service()).await;
     match res {
         Ok(Ok(m)) => Json(serde_json::json!({ "ok": true, "message": m })),
         Ok(Err(e)) => Json(serde_json::json!({ "ok": false, "message": format!("{e:#}") })),
@@ -117,7 +117,7 @@ pub(super) async fn post_update_restart(State(s): State<AppState>) -> Json<serde
 
 pub(super) async fn post_update(State(s): State<AppState>) -> Json<serde_json::Value> {
     let updater = s.updater.clone();
-    let res = tokio::task::spawn_blocking(move || updater.update()).await;
+    let res = auris_sources::blocking(move || updater.update()).await;
     match res {
         Ok(Ok(i)) => {
             Json(serde_json::json!({ "updated": true, "info": i, "restart_required": true }))
@@ -198,7 +198,7 @@ pub(super) async fn post_reset(
         sink(Vec::new());
     }
     {
-        let mut w = s.settings.write().unwrap();
+        let mut w = s.settings.write_or_recover();
         *w = Settings::default();
     }
     s.sources

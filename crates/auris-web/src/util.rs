@@ -1,5 +1,9 @@
-//! Pure helpers used by the HTTP handlers: encoding, content-types,
-//! HTML escaping and download naming.
+//! Helpers used by the HTTP handlers: encoding, content-types, HTML escaping,
+//! download naming, blocking IO off the async workers and outgoing GETs.
+
+use auris_core::{AudioFormat, Codec};
+
+use crate::{ApiError, ApiResult, AppState};
 
 /// Minimal percent-encoding for query parameters.
 pub fn urlencode(s: &str) -> String {
@@ -93,6 +97,19 @@ pub(crate) fn audio_content_type(uri: &str) -> &'static str {
     }
 }
 
+/// `trackType` of the Volumio v1 API: as a real Volumio does with the file
+/// extension, it names the codec (#855); « pcm » when it is unknown.
+pub(crate) fn volumio_track_type(format: AudioFormat) -> &'static str {
+    match format {
+        AudioFormat::Dsd { .. } => "dsd",
+        AudioFormat::CodecOnly { codec }
+        | AudioFormat::Pcm {
+            codec: Some(codec), ..
+        } if codec != Codec::Other => codec.name(),
+        _ => "pcm",
+    }
+}
+
 /// Strips ANSI escape sequences (`ESC [ ... m`) from a log text.
 pub fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -110,6 +127,66 @@ pub fn strip_ansi(s: &str) -> String {
         }
     }
     out
+}
+
+/// Runs a blocking IO operation (disk/network listing of sources,
+/// embedded cover probe...) on tokio's blocking thread pool
+/// instead of an async worker: the web UI stays responsive while browsing
+/// folders, even on a slow SMB source.
+pub(crate) async fn offload_io<T, F>(f: F) -> ApiResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> auris_core::Result<T> + Send + 'static,
+{
+    match tokio::task::spawn_blocking(f).await {
+        Ok(r) => r.map_err(ApiError::from),
+        Err(e) => Err(ApiError(auris_core::AurisError::other(format!(
+            "tâche d'IO interrompue: {e}"
+        )))),
+    }
+}
+
+/// Blocking HTTP GET (6 s max) via the injected fetcher, or reqwest by default.
+/// Returns the body of a 2xx answer, else the status (`None`: no answer).
+pub(crate) fn http_get(s: &AppState, url: &str) -> Result<String, Option<u16>> {
+    let answer = match &s.ext_http {
+        Some(f) => f(url),
+        None => fetch(url),
+    };
+    if let Err(Some(status @ (429 | 500..))) = answer {
+        // a query may hold a key or a token: it stays out of the log
+        let address = url.split('?').next().unwrap_or_default();
+        tracing::warn!("GET {address} answered {status}");
+    }
+    answer
+}
+
+fn fetch(url: &str) -> Result<String, Option<u16>> {
+    let url = url.to_string();
+    let get = move || {
+        let response = reqwest::blocking::Client::builder()
+            .user_agent(concat!("Auris/", env!("CARGO_PKG_VERSION")))
+            .timeout(std::time::Duration::from_secs(6))
+            .build()
+            .and_then(|client| client.get(&url).send())
+            .map_err(|_| None)?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(Some(status.as_u16()));
+        }
+        response.text().map_err(|_| None)
+    };
+    std::thread::spawn(get).join().unwrap_or(Err(None))
+}
+
+/// Async `http_get` for who only needs a body (does not block the executor).
+pub(crate) async fn http_get_async(s: &AppState, url: &str) -> Option<String> {
+    let s = s.clone();
+    let url = url.to_string();
+    tokio::task::spawn_blocking(move || http_get(&s, &url))
+        .await
+        .ok()
+        .and_then(Result::ok)
 }
 
 #[cfg(test)]
@@ -178,6 +255,37 @@ mod tests {
         assert_eq!(audio_content_type("a.OPUS#frag"), "audio/ogg");
         assert_eq!(audio_content_type("x.dsf"), "audio/dsd");
         assert_eq!(audio_content_type("x.bin"), "application/octet-stream");
+    }
+
+    #[test]
+    fn a_refused_get_tells_its_status_847() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/x", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let statuses = ["200 OK", "429 Too Many Requests"];
+            for (mut sock, status) in listener.incoming().flatten().zip(statuses) {
+                let mut request = [0; 4096];
+                let n = sock.read(&mut request).unwrap_or(0);
+                // lrclib refuses sooner a client that does not name itself
+                let named = String::from_utf8_lossy(&request[..n]).contains("user-agent: Auris/");
+                let status = if named { status } else { "400 Unnamed" };
+                let _ = write!(
+                    sock,
+                    "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                );
+            }
+        });
+        assert_eq!(fetch(&url), Ok("ok".into()));
+        assert_eq!(fetch(&url), Err(Some(429)));
+        // port 1: nothing listens
+        assert_eq!(fetch("http://127.0.0.1:1/x"), Err(None));
+    }
+
+    #[test]
+    fn an_unknown_codec_keeps_pcm_as_track_type_855() {
+        let codec = Codec::Other;
+        assert_eq!(volumio_track_type(AudioFormat::CodecOnly { codec }), "pcm");
     }
 
     #[test]

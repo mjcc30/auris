@@ -24,7 +24,7 @@ since then is in [section 4](#4-what-changed-in-091).
 ### Backend latency hotspots
 1. **Sequential multi-source search (`crates/auris-sources/src/manager.rs`)**:
    `SourcesManager::search_sources` iterates `for s in self.list()` and awaits `b.search(query).await` sequentially. Active remote backends (`Qobuz`, `Tidal`, `YouTube/yt-dlp`, `Deezer`, `Archive`) add up their latencies linearly.
-2. **Late `?source=` filtering (`crates/auris-web/src/lib.rs`)**:
+2. **Late `?source=` filtering (`crates/auris-web/src/search_routes.rs`)**:
    `get_search` queries all enabled sources via `search_sources(&query).await` before filtering with `sources_group_filtered(..., source)`.
 3. **Un-cached / un-deduplicated browse paths**:
    - `api.browse(uri)` in `ui/src/api.ts` bypasses the client `cached(...)` helper (unlike `albums`, `artists`, `sources`, `radios`), so back-navigation re-fetches remote directories.

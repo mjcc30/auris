@@ -21,9 +21,12 @@ use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-use auris_core::{AudioDeviceInfo, OutputMode, PlayerState};
+use auris_core::{AudioDeviceInfo, MutexExt, OutputMode, PlayerState, RwLockExt};
 
-use crate::{ApiResult, AppState};
+use crate::{ApiResult, AppState, contain::OnDrop};
+
+mod routes;
+pub(crate) use routes::router;
 
 fn err(msg: impl Into<String>) -> crate::ApiError {
     crate::ApiError(auris_core::AurisError::other(msg.into()))
@@ -422,7 +425,7 @@ impl BluetoothHub {
         // a struct literal would deadlock (temporary guard lives until the
         // end of the whole `let` statement).
         let (scanning, found) = {
-            let inner = self.inner.lock().unwrap();
+            let inner = self.inner.lock_or_recover();
             (inner.scanning, inner.found.clone())
         };
         let mut st = BtStatus {
@@ -464,7 +467,7 @@ impl BluetoothHub {
             }
         }
         {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = self.inner.lock_or_recover();
             inner.status = Some(st.clone());
         }
         st
@@ -474,15 +477,14 @@ impl BluetoothHub {
     pub async fn scan(&self, on: bool) -> ApiResult<BtStatus> {
         if !on {
             let _ = self.run_ctl("scan off\n").await;
-            self.inner.lock().unwrap().scanning = false;
+            self.inner.lock_or_recover().scanning = false;
             return Ok(self.refresh().await);
         }
         // the adapter may be off (fresh boot): power it on before scanning,
         // otherwise bluez fails agent registration / discovery (#542)
         self.power_on("scan").await?;
-        {
-            self.inner.lock().unwrap().scanning = true;
-        }
+        self.inner.lock_or_recover().scanning = true;
+        let scanning = OnDrop(|| self.inner.lock_or_recover().scanning = false);
         let mut cmd = Command::new(&self.bin);
         cmd.stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
@@ -520,7 +522,6 @@ impl BluetoothHub {
         // agent registration errors are not fatal for discovery (#542): the
         // agent only serves pairing, another client may already hold the slot
         if let Some(f) = ctl_failed(&strip_agent_errors(&text)) {
-            self.inner.lock().unwrap().scanning = false;
             return Err(err(format!("scan: {f}")));
         }
         let found: Vec<BtDevice> = parse_found(&text)
@@ -531,11 +532,8 @@ impl BluetoothHub {
                 ..Default::default()
             })
             .collect();
-        {
-            let mut inner = self.inner.lock().unwrap();
-            inner.scanning = false;
-            inner.found = found;
-        }
+        self.inner.lock_or_recover().found = found;
+        drop(scanning);
         Ok(self.refresh().await)
     }
 
@@ -604,7 +602,7 @@ impl BluetoothHub {
         let _ = self.power_on("auto-connexion").await;
         let devs = self.run_ctl("devices\n").await?;
         let mut preferred_connected = false;
-        let pref = s.settings.read().unwrap().bluetooth.preferred.clone();
+        let pref = s.settings.read_or_recover().bluetooth.preferred.clone();
         for (mac, _n) in parse_devices(&devs) {
             if let Ok(info) = self.run_ctl(&format!("info {mac}\n")).await {
                 let d = parse_info(&info, &mac);

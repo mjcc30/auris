@@ -1,14 +1,22 @@
 //! REST endpoints of `/api/downloads`.
 
 use auris_core::{AurisError, BrowseEntry, Track};
-use axum::Json;
 use axum::extract::{Path as AxumPath, State};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::paths::safe_join;
 use super::{DownloadJob, JobStatus, local_downloads_root, sanitize_file_name};
 use crate::{ApiResult, AppState};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/downloads", get(get_list).post(post_enqueue))
+        .route("/api/downloads/{id}", delete(delete_job))
+        .route("/api/downloads/{id}/action", post(post_action))
+}
 
 #[derive(Debug, Deserialize)]
 pub struct EnqueueBody {

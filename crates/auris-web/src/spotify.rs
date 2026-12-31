@@ -11,19 +11,29 @@
 //! "Playing", the Auris engine is paused to make room for
 //! Spotify (both cannot output on the same sound card).
 
-use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::{Json, extract::State};
-use serde::{Deserialize, Serialize};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::HeaderMap,
+    routing::{get, post},
+};
+use serde::Serialize;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
-use auris_core::SpotifySettings;
+use auris_core::{MutexExt, RwLockExt, SpotifySettings};
 
 use crate::{ApiResult, AppState};
+
+mod event;
+mod librespot;
+
+use event::{EVENT_KEY_ENV, EVENT_KEY_HEADER, post_event, write_event_script};
+use librespot::{build_args, default_backend, device_name, probe_librespot};
 
 const LOG_TAIL: usize = 200;
 
@@ -91,6 +101,9 @@ pub struct SpotHub {
     inner: Mutex<Inner>,
     /// librespot binary name/path (env `AURIS_LIBRESPOT_BIN` or "librespot").
     bin: String,
+    /// Opens `POST /api/spotify/event` to the script of librespot when an
+    /// access token is set (#991). New at each start of Auris, never written.
+    event_key: String,
 }
 
 impl SpotHub {
@@ -102,11 +115,20 @@ impl SpotHub {
         Arc::new(SpotHub {
             inner: Mutex::new(Inner::default()),
             bin,
+            event_key: uuid::Uuid::new_v4().simple().to_string(),
         })
     }
 
+    /// The request carries the key that only librespot was given.
+    pub(crate) fn sent_event(&self, headers: &HeaderMap) -> bool {
+        headers
+            .get(EVENT_KEY_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|key| crate::auth::constant_time_eq(key, &self.event_key))
+    }
+
     pub fn status(&self) -> SpotStatus {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.inner.lock_or_recover();
         match &inner.status {
             Some(s) => s.clone(),
             None => {
@@ -117,7 +139,7 @@ impl SpotHub {
     }
 
     fn with_status<R>(&self, f: impl FnOnce(&mut SpotStatus) -> R) -> R {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_or_recover();
         if inner.status.is_none() {
             let (ok, ver) = probe_librespot(&self.bin);
             inner.status = Some(SpotStatus::idle(ok, ver));
@@ -128,7 +150,7 @@ impl SpotHub {
     /// Starts librespot with the Spotify source configuration (#737).
     pub async fn start(self: &Arc<Self>, s: &AppState) -> ApiResult<SpotStatus> {
         {
-            let inner = self.inner.lock().unwrap();
+            let inner = self.inner.lock_or_recover();
             if let Some(st) = &inner.status
                 && st.running
             {
@@ -167,16 +189,18 @@ impl SpotHub {
         }
         let port = s
             .bound_addr
-            .read()
-            .unwrap()
+            .read_or_recover()
             .map(|a| a.port())
             .unwrap_or(3000);
         let script = write_event_script(&s.data_dir, port)?;
-        let fallback_name = s.settings.read().unwrap().system.device_name.clone();
+        let fallback_name = s.settings.read_or_recover().system.device_name.clone();
         let args = build_args(&cfg, &s.data_dir, &script, &fallback_name);
 
         let mut cmd = Command::new(&self.bin);
         cmd.args(&args)
+            .env(EVENT_KEY_ENV, &self.event_key)
+            // librespot reads its password there too, and stops with one
+            .env_remove("LIBRESPOT_PASSWORD")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -203,7 +227,7 @@ impl SpotHub {
             push_log(&mut st.log, format!("args: {}", args.join(" ")));
         });
         {
-            self.inner.lock().unwrap().child = Some(child.clone());
+            self.inner.lock_or_recover().child = Some(child.clone());
         }
         let hub = self.clone();
         tokio::spawn(async move {
@@ -214,7 +238,7 @@ impl SpotHub {
 
     /// Stops librespot (kills the process).
     pub async fn stop(&self) -> ApiResult<SpotStatus> {
-        let child = { self.inner.lock().unwrap().child.take() };
+        let child = { self.inner.lock_or_recover().child.take() };
         if let Some(c) = child {
             let mut c = c.lock().await;
             let _ = c.kill().await;
@@ -281,7 +305,7 @@ impl SpotHub {
                 }
             }
         }
-        self.inner.lock().unwrap().child = None;
+        self.inner.lock_or_recover().child = None;
         for t in tasks {
             let _ = t.await;
         }
@@ -313,204 +337,37 @@ fn push_log(log: &mut Vec<String>, line: String) {
     }
 }
 
-/// Default backend: rodio on Windows, alsa elsewhere.
-fn default_backend(cfg: &SpotifySettings) -> String {
-    let b = cfg.backend.trim();
-    if b.is_empty() {
-        if cfg!(windows) {
-            "rodio".to_string()
-        } else {
-            "alsa".to_string()
-        }
-    } else {
-        b.to_string()
-    }
-}
-
-/// Speaker name shown in the Spotify app.
-fn device_name(cfg: &SpotifySettings, fallback: &str) -> String {
-    let n = cfg.device_name.trim();
-    if n.is_empty() {
-        fallback.to_string()
-    } else {
-        n.to_string()
-    }
-}
-
-/// Builds the librespot command line (unit-testable).
-fn build_args(
-    cfg: &SpotifySettings,
-    data_dir: &Path,
-    script: &Path,
-    fallback_name: &str,
-) -> Vec<String> {
-    let backend = default_backend(cfg);
-    let mut a = vec![
-        "--name".to_string(),
-        device_name(cfg, fallback_name),
-        "--device-type".to_string(),
-        "speaker".to_string(),
-        "--backend".to_string(),
-        backend.clone(),
-    ];
-    if backend == "alsa" {
-        let dev = cfg.alsa_device.trim();
-        a.push("--device".to_string());
-        a.push(if dev.is_empty() {
-            "default".to_string()
-        } else {
-            dev.to_string()
-        });
-    }
-    a.push("--bitrate".to_string());
-    a.push(cfg.bitrate.to_string());
-    let cache = if cfg.cache_dir.trim().is_empty() {
-        data_dir.join("spotify-cache")
-    } else {
-        PathBuf::from(cfg.cache_dir.trim())
-    };
-    a.push("--cache".to_string());
-    a.push(cache.to_string_lossy().into_owned());
-    a.push("--onevent".to_string());
-    a.push(script.to_string_lossy().into_owned());
-    let cred = cfg.credentials_path.trim();
-    if !cred.is_empty() {
-        a.push("--credentials".to_string());
-        a.push(cred.to_string());
-    } else {
-        a.push("--username".to_string());
-        a.push(cfg.username.trim().to_string());
-        if !cfg.password.is_empty() {
-            a.push("--password".to_string());
-            a.push(cfg.password.clone());
-        }
-    }
-    a
-}
-
-/// Writes the `--onevent` script that relays librespot events to the API.
-fn write_event_script(data_dir: &Path, port: u16) -> ApiResult<PathBuf> {
-    std::fs::create_dir_all(data_dir).map_err(|e| err(format!("data-dir: {e}")))?;
-    let (name, content) = if cfg!(windows) {
-        (
-            "auris-spotify-event.cmd",
-            format!(
-                "@echo off\r\ncurl -s -X POST \"http://127.0.0.1:{port}/api/spotify/event\" -H \"Content-Type: application/json\" -d \"{{\\\"event\\\":\\\"%PLAYER_EVENT%\\\",\\\"track_id\\\":\\\"%TRACK_ID%\\\",\\\"position_ms\\\":\\\"%POSITION_MS%\\\"}}\" >nul 2>&1\r\n"
-            ),
-        )
-    } else {
-        (
-            "auris-spotify-event.sh",
-            format!(
-                "#!/bin/sh\ncurl -s -X POST \"http://127.0.0.1:{port}/api/spotify/event\" -H \"Content-Type: application/json\" -d \"{{\\\"event\\\":\\\"$PLAYER_EVENT\\\",\\\"track_id\\\":\\\"$TRACK_ID\\\",\\\"position_ms\\\":\\\"$POSITION_MS\\\"}}\" >/dev/null 2>&1\n"
-            ),
-        )
-    };
-    let path = data_dir.join(name);
-    std::fs::write(&path, content).map_err(|e| err(format!("écriture {}: {e}", path.display())))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
-    }
-    Ok(path)
-}
-
-/// Probes `librespot --version`. Returns (available, version).
-fn probe_librespot(bin: &str) -> (bool, String) {
-    let out = match std::process::Command::new(bin).arg("--version").output() {
-        Ok(o) => o,
-        Err(_) => return (false, String::new()),
-    };
-    let text =
-        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
-    (out.status.success(), parse_version(&text))
-}
-
-/// Extracts the version from a "librespot 0.6.0 (...)" output.
-fn parse_version(text: &str) -> String {
-    for tok in text.split_whitespace() {
-        if tok
-            .chars()
-            .next()
-            .map(|c| c.is_ascii_digit())
-            .unwrap_or(false)
-        {
-            return tok
-                .trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '.')
-                .to_string();
-        }
-    }
-    String::new()
-}
-
 // ---------- handlers axum ----------
 
-#[derive(Deserialize)]
-pub struct SpotEvent {
-    event: Option<String>,
-    track_id: Option<String>,
-    position_ms: Option<String>,
+/// `event` is called by the script of librespot: see [`SpotHub::sent_event`].
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/spotify/status", get(get_status))
+        .route("/api/spotify/start", post(post_start))
+        .route("/api/spotify/stop", post(post_stop))
+        .route("/api/spotify/event", post(post_event))
 }
 
-pub async fn get_status(State(s): State<AppState>) -> Json<SpotStatus> {
+async fn get_status(State(s): State<AppState>) -> Json<SpotStatus> {
     Json(s.spotify.status())
 }
 
-pub async fn post_start(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>> {
+async fn post_start(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>> {
     let st = s.spotify.start(&s).await?;
     Ok(Json(st))
 }
 
-pub async fn post_stop(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>> {
+async fn post_stop(State(s): State<AppState>) -> ApiResult<Json<SpotStatus>> {
     let st = s.spotify.stop().await?;
     s.engine.set_dac_shared(false);
     Ok(Json(st))
-}
-
-/// Webhook called by the librespot `--onevent` script on each event.
-pub async fn post_event(
-    State(s): State<AppState>,
-    body: Option<Json<SpotEvent>>,
-) -> ApiResult<Json<SpotStatus>> {
-    let ev = body
-        .as_ref()
-        .and_then(|b| b.event.clone())
-        .unwrap_or_default();
-    let track_id = body.as_ref().and_then(|b| b.track_id.clone());
-    let position_ms = body.as_ref().and_then(|b| b.position_ms.clone());
-    s.spotify.with_status(|st| {
-        st.last_event = Some(ev.clone());
-        if let Some(t) = &track_id {
-            st.track_id = Some(t.clone());
-        }
-        if let Some(p) = &position_ms {
-            st.position_ms = Some(p.clone());
-        }
-        push_log(&mut st.log, format!("event: {ev}"));
-    });
-    // On "Playing", we pause the Auris engine: librespot outputs on the
-    // same sound card, both cannot play at the same time.
-    if ev.eq_ignore_ascii_case("playing") {
-        s.engine.pause();
-    }
-    Ok(Json(s.spotify.status()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn cfg() -> SpotifySettings {
-        SpotifySettings {
-            enabled: true,
-            username: "user".into(),
-            password: "secret".into(),
-            ..Default::default()
-        }
-    }
-
-    fn spotify_source(enabled: bool) -> auris_core::Source {
+    pub(super) fn spotify_source(enabled: bool) -> auris_core::Source {
         auris_core::Source {
             id: "spotify".into(),
             name: "Spotify Connect".into(),
@@ -550,75 +407,6 @@ mod tests {
             enabled: true,
         };
         assert!(enabled_spotify_settings(&[radio]).is_none());
-    }
-
-    // #591: through `cmd /C`, `&` in a name or argument chains a second command.
-    #[cfg(windows)]
-    #[test]
-    fn probe_does_not_go_through_cmd_shell() {
-        assert!(!probe_librespot("auris-missing-bin&echo").0);
-    }
-
-    #[test]
-    fn parse_version_ok() {
-        assert_eq!(parse_version("librespot 0.6.0 (abc)"), "0.6.0");
-        assert_eq!(parse_version("Version: librespot 0.4.2"), "0.4.2");
-        assert_eq!(parse_version("pas de version"), "");
-    }
-
-    #[test]
-    fn build_args_username_password() {
-        let c = cfg();
-        let args = build_args(&c, Path::new("/data"), Path::new("/data/ev.sh"), "auris");
-        let joined = args.join(" ");
-        assert!(joined.contains("--name auris"));
-        assert!(joined.contains("--device-type speaker"));
-        assert!(joined.contains("--bitrate 320"));
-        assert!(joined.contains("--username user"));
-        assert!(joined.contains("--password secret"));
-        assert!(joined.contains("--onevent"));
-        assert!(joined.contains("ev.sh"));
-        assert!(joined.contains("--cache"));
-        assert!(joined.contains("spotify-cache"));
-        if cfg!(windows) {
-            assert!(joined.contains("--backend rodio"));
-        } else {
-            assert!(joined.contains("--backend alsa"));
-            assert!(joined.contains("--device default"));
-        }
-        assert!(!joined.contains("--credentials"));
-    }
-
-    #[test]
-    fn build_args_credentials_et_overrides() {
-        let mut c = cfg();
-        c.username.clear();
-        c.password.clear();
-        c.credentials_path = "/home/auris/credentials.json".into();
-        c.device_name = "Salon".into();
-        c.bitrate = 160;
-        c.backend = "alsa".into();
-        c.alsa_device = "hw:0,0".into();
-        let args = build_args(&c, Path::new("/data"), Path::new("/data/ev.sh"), "auris");
-        let joined = args.join(" ");
-        assert!(joined.contains("--name Salon"));
-        assert!(joined.contains("--credentials /home/auris/credentials.json"));
-        assert!(joined.contains("--bitrate 160"));
-        assert!(joined.contains("--device hw:0,0"));
-        assert!(!joined.contains("--username"));
-    }
-
-    #[test]
-    fn event_script_contient_le_port() {
-        let dir = std::env::temp_dir().join(format!("auris-spotify-test-{}", std::process::id()));
-        let p = match write_event_script(&dir, 3999) {
-            Ok(p) => p,
-            Err(_) => panic!("write_event_script a échoué"),
-        };
-        let content = std::fs::read_to_string(&p).unwrap();
-        assert!(content.contains("http://127.0.0.1:3999/api/spotify/event"));
-        assert!(content.contains("PLAYER_EVENT"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

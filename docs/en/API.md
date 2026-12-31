@@ -89,6 +89,15 @@ MiB"}`. The other routes that read JSON keep a limit of 2 MB.
 | DELETE | `/api/queue/{index}` | removes |
 | POST | `/api/queue/clear` | clears (and stops) |
 
+A folder given to `/api/player/play`, `/api/queue/add` or `/api/queue/add-next`
+becomes its tracks, never one entry of the queue. Local, USB, SMB, UPnP and
+archive.org folders are walked with their sub-folders. A folder of an online
+service (Qobuz, Tidal, Deezer, Jamendo, YouTube, Spotify), and an archive.org
+page of items, gives its own tracks only, in the order of its list. A folder
+without such a track, or a service that does not answer, is refused (`400`, a
+sentence in `error`) and the queue stays as it is. An empty local or network
+folder is refused by `play` and adds nothing with the two others.
+
 ## Library
 
 | Method | Route | Description |
@@ -149,6 +158,7 @@ Conventions: the value is rounded with `Math.round` (nearest integer, halves tow
 | GET | `/api/playlists` | playlist list |
 | POST | `/api/playlists` | `{name, track_ids?}`; without `track_ids` = saves the current queue |
 | GET | `/api/playlists/{id}` | `{playlist, tracks}` (resolved tracks) |
+| PATCH | `/api/playlists/{id}` | `{name?, rules?, track_ids?}` → the playlist. `rules`: an object makes it a smart playlist with these rules; absent keeps them; `null` makes it a normal one (#1110), then empty if it was created smart, unless `track_ids` is sent too. `track_ids` is ignored for a smart playlist |
 | DELETE | `/api/playlists/{id}` | deletes |
 | POST | `/api/playlists/{id}/play` | plays the playlist |
 
@@ -210,6 +220,26 @@ Both answer only to the same machine: `403` for a peer that is not a loopback
 address (including the machine's own network address), for a request with an
 `Origin`, `Sec-Fetch-Site` or forwarding header, and for a `Host` that is not a
 loopback address; `401` without the access token when one is set.
+
+### Calls between two Auris (#991)
+
+With an access token, three routes also accept a caller that does not send it. The proof opens
+that one route and nothing else.
+
+- `GET /api/multiroom/clock` and `POST /api/multiroom/receive`, called by another Auris of a
+  multiroom group. The `401` carries `WWW-Authenticate: Auris-Peer <challenge>`. The caller sends
+  the same request again with `Authorization: Auris-Peer <challenge> <signature>`: an HMAC-SHA256,
+  with a key made from its own access token (PBKDF2), of the `self_id` of the device it calls, the
+  method, the path, the challenge and the body. A challenge works once, for 10 seconds on the clock
+  of the device that made it, so the clocks of the two devices may differ. The token itself is
+  never sent. Without a token on the called device, nothing is asked.
+- `POST /api/spotify/event`, called by the script that librespot runs, with a key made at each
+  start of Auris and given to librespot in its environment.
+
+What the signature does not do: it does not hide the request, which goes over plain HTTP. A device
+of the network that imitates a group member can pass a command on to the real one, once, unchanged
+and within 10 seconds, and can try passwords at home on the signatures it gets. Choose a long
+random token.
 
 ## Settings (menu "Settings" à la Volumio Nova)
 
@@ -329,6 +359,7 @@ to the Default Media Receiver (`CC1AD845`); a format change re-LOADs the stream.
 | GET | `/share/{token}` | public mini HTML page à la Nova (built-in audio player, track list) |
 | GET | `/share/{token}/stream` | audio stream of a "track" link (Content-Type per extension): always `200` with the whole file, sent piece by piece (#990); `Range` is ignored (#1066) |
 | GET | `/share/{token}/stream/{track_id}` | stream of a track from an "album"/"playlist" link (404 if out of share) |
+| GET | `/share/{token}/cover/{track_id}` | cover of a track of the link, any kind (`image/jpeg`, `Cache-Control: no-store`; 204 without a stored cover, 404 out of the share or for an unknown, revoked or expired link). `cover_url` of the public JSON points here (#1111) |
 
 Expired links are purged on read; the factory reset deletes them (stored in
 the library, sled tree `shares`). "Share" buttons: player bar (current

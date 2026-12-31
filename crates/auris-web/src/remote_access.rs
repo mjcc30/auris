@@ -11,6 +11,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
+use auris_core::RwLockExt;
 use axum::{
     Json, Router,
     extract::{Request, State},
@@ -167,7 +168,7 @@ async fn read_first(candidates: &[String], args: Vec<String>) -> Option<String> 
 }
 
 fn auris_port(s: &AppState) -> u16 {
-    s.bound_addr.read().unwrap().map_or(3000, |a| a.port())
+    s.bound_addr.read_or_recover().map_or(3000, |a| a.port())
 }
 
 /// Reads the state of Tailscale, with the raw `serve` configuration. The
@@ -178,7 +179,7 @@ async fn read_state(s: &AppState) -> (RemoteAccess, Option<String>) {
     let (status, serve) = probe_with(run_tailscale, &cands, &sock).await;
     let security = RemoteSecurity {
         token_configured: auth::configured_token(s).is_some(),
-        behind_tls_proxy: s.settings.read().unwrap().system.behind_tls_proxy,
+        behind_tls_proxy: s.settings.read_or_recover().system.behind_tls_proxy,
     };
     let port = auris_port(s);
     let https_port = choose_https_port(serve.as_deref(), port, answers_locally).await;
@@ -203,7 +204,7 @@ async fn get_remote_access(State(s): State<AppState>) -> Json<RemoteAccess> {
 /// Status of the Tailscale binary Auris can use (#874).
 async fn get_tailscale_status(State(s): State<AppState>) -> Json<TailscaleStatus> {
     let dd = s.data_dir.clone();
-    let res = tokio::task::spawn_blocking(move || auris_sources::tailscale::status(&dd)).await;
+    let res = auris_sources::blocking(move || auris_sources::tailscale::status(&dd)).await;
     Json(res.unwrap_or_else(|_| auris_sources::tailscale::status(&s.data_dir)))
 }
 
@@ -211,7 +212,7 @@ async fn get_tailscale_status(State(s): State<AppState>) -> Json<TailscaleStatus
 /// Auris-managed bin dir (#874). The UI asks for consent before calling.
 async fn post_tailscale_install(State(s): State<AppState>) -> Json<serde_json::Value> {
     let dd = s.data_dir.clone();
-    let res = tokio::task::spawn_blocking(move || auris_sources::tailscale::install(&dd)).await;
+    let res = auris_sources::blocking(move || auris_sources::tailscale::install(&dd)).await;
     match res {
         Ok(Ok(i)) => Json(serde_json::to_value(i).unwrap_or_default()),
         Ok(Err(e)) => Json(serde_json::json!({ "installed": false, "error": e.to_string() })),

@@ -47,6 +47,11 @@ class AreasTest(unittest.TestCase):
         for f in ["install.sh", "uninstall.sh", "packaging/auris-self-install", "packaging/auris-self-install.sudoers"]:
             self.assertEqual(check.areas([f]), {"tools"}, f)
 
+    def test_web_sources_run_the_route_gate(self):
+        # Same as ci-changed.sh: a new route needs a mock (#623).
+        self.assertEqual(check.areas(["crates/auris-web/src/fs/mod.rs"]), {"rust", "tools"})
+        self.assertEqual(check.areas(["crates/auris-web/tests/api_fs.rs"]), {"rust"})
+
     def test_unrelated_paths(self):
         self.assertEqual(check.areas(["packaging/deb/control", ""]), set())
 

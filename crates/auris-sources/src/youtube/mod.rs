@@ -278,24 +278,21 @@ impl SourceBackend for YoutubeSource {
         let src_id = self.source.id.clone();
         let rel = rel_path.to_string();
         let music_only = self.music_only;
-        tokio::task::spawn_blocking(move || list_sync(&src_id, &rel, music_only))
-            .await
-            .map_err(|e| AurisError::other(format!("youtube list (join): {e}")))?
+        crate::blocking(move || list_sync(&src_id, &rel, music_only)).await?
     }
 
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
         let video_id = video_id_of(rel_path)?;
         let (links, http) = (self.links.clone(), self.http.clone());
         let selector = format_selector(&self.quality);
-        let file = tokio::task::spawn_blocking(move || {
+        let file = crate::blocking(move || {
             links.open_link(
                 &video_id,
                 || resolve_link(&video_id, &selector),
                 |url| open_whole(&http, url),
             )
         })
-        .await
-        .map_err(|e| AurisError::other(format!("youtube open (join): {e}")))??;
+        .await??;
         Ok(Box::new(file))
     }
 
@@ -304,7 +301,7 @@ impl SourceBackend for YoutubeSource {
         let links = self.links.clone();
         let selector = format_selector(&self.quality);
         let cancelled = cancel_flag();
-        tokio::task::spawn_blocking(move || {
+        crate::blocking(move || {
             links
                 .get_or_resolve(&video_id, std::time::SystemTime::now(), || {
                     // may have waited behind another extraction (#869)
@@ -313,17 +310,14 @@ impl SourceBackend for YoutubeSource {
                 })
                 .map(drop)
         })
-        .await
-        .map_err(|e| AurisError::other(format!("youtube prepare (join): {e}")))?
+        .await?
     }
 
     async fn search(&self, query: &str) -> Result<Vec<BrowseEntry>> {
         let src_id = self.source.id.clone();
         let q = query.to_string();
         let music_only = self.music_only;
-        tokio::task::spawn_blocking(move || search_sync(&src_id, &q, music_only))
-            .await
-            .map_err(|e| AurisError::other(format!("youtube search (join): {e}")))?
+        crate::blocking(move || search_sync(&src_id, &q, music_only)).await?
     }
 }
 
@@ -331,6 +325,7 @@ impl SourceBackend for YoutubeSource {
 mod tests {
     use super::*;
     use crate::test_env::TestEnv;
+    use crate::test_script::write_script;
 
     #[test]
     fn format_selector_audio_only_832() {
@@ -401,22 +396,13 @@ mod tests {
     }
 
     /// Writes a fake yt-dlp script answering any invocation with a marker line.
-    /// On Unix a child writes it: a program started meanwhile by another test
-    /// would inherit the file open for writing, and running the script then
-    /// fails with "Text file busy" (#938).
     fn write_fake_ytdlp(path: &std::path::Path) {
-        #[cfg(windows)]
-        std::fs::write(path, "@echo off\r\necho FAKE-YTDLP %*\r\n").unwrap();
-        #[cfg(unix)]
-        {
-            let write = r##"printf '#!/bin/sh\necho FAKE-YTDLP "$@"\n' > "$0" && chmod 755 "$0""##;
-            let written = std::process::Command::new("/bin/sh")
-                .args(["-c", write])
-                .arg(path)
-                .status()
-                .unwrap();
-            assert!(written.success(), "{written}");
-        }
+        let body = if cfg!(windows) {
+            "@echo off\r\necho FAKE-YTDLP %*\r\n"
+        } else {
+            "#!/bin/sh\necho FAKE-YTDLP \"$@\"\n"
+        };
+        write_script(path, body);
     }
 
     #[test]

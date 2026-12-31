@@ -12,18 +12,28 @@
 //! - `POST /api/sources/{id}/oauth/logout` → deletes the local session
 
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use auris_core::{AurisError, Source, SourceKind};
+use auris_core::{AurisError, MutexExt, Source, SourceKind, contain_async};
 use auris_sources::oauth as flow;
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path, State},
+    routing::{get, post},
 };
 use serde::Serialize;
 
 use crate::{ApiResult, AppState};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/sources/{id}/oauth/start", post(start_oauth))
+        .route("/api/sources/{id}/oauth/status", get(oauth_status))
+        .route("/api/sources/{id}/oauth/logout", post(oauth_logout))
+        .route("/api/sources/{id}/oauth/token", post(save_token))
+}
 
 /// How long the loopback listener waits for the browser redirect.
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -99,7 +109,7 @@ impl OAuthHub {
     /// Stops the pending flow of `id` and waits until its listener is
     /// dropped, so a new flow can bind the same fixed redirect port.
     async fn cancel(&self, id: &str) {
-        let task = self.pending.lock().unwrap().remove(id);
+        let task = self.pending.lock_or_recover().remove(id);
         if let Some(task) = task {
             task.abort();
             let _ = task.await;
@@ -121,6 +131,13 @@ pub async fn start_oauth(
     State(s): State<AppState>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<StartResponse>> {
+    // Every interface: LAN browser, published Docker port.
+    start_flow(s, id, Ipv4Addr::UNSPECIFIED.into()).await
+}
+
+/// `start_oauth` with the listening address chosen by the caller: tests pass
+/// 127.0.0.1 (#706).
+async fn start_flow(s: AppState, id: String, listen: IpAddr) -> ApiResult<Json<StartResponse>> {
     let src = s
         .sources
         .get(&id)
@@ -131,7 +148,7 @@ pub async fn start_oauth(
     // Tidal rejects non-registered redirect URIs with error 1005.
     s.oauth.cancel(&id).await;
     let loopback = flow::Loopback::bind_on_port(
-        std::net::Ipv4Addr::UNSPECIFIED.into(),
+        listen,
         &provider.redirect_host,
         Some(provider.redirect_port),
     )
@@ -166,9 +183,9 @@ pub async fn start_oauth(
     let (client_id, token_url, callback_uri) =
         (provider.client_id, provider.token_url, redirect_uri.clone());
     // Locked across the spawn so the task's final remove() runs after the insert.
-    let mut pending = s.oauth.pending.lock().unwrap();
+    let mut pending = s.oauth.pending.lock_or_recover();
     let task = tokio::spawn(async move {
-        let result = async {
+        let result = contain_async(async {
             let params = loopback.wait_for_callback(&state, CALLBACK_TIMEOUT).await?;
             let client = reqwest::Client::new();
             let form = flow::token_form(&client_id, &params.code, &callback_uri, &verifier);
@@ -179,9 +196,10 @@ pub async fn start_oauth(
                 sources.update(src)?; // rebuild backend with the session token
             }
             Ok::<(), AurisError>(())
-        }
-        .await;
-        hub.pending.lock().unwrap().remove(&source_id);
+        })
+        .await
+        .unwrap_or_else(Err);
+        hub.pending.lock_or_recover().remove(&source_id);
         match result {
             Ok(()) => tracing::info!("oauth: source {source_id} connectée (session locale)"),
             Err(e) => tracing::warn!("oauth: échec connexion source {source_id}: {e}"),
@@ -423,7 +441,7 @@ pub async fn oauth_status(
     let session = flow::session_path(&s.data_dir, &id)
         .ok()
         .and_then(|p| flow::load_session(&p).ok());
-    let pending = s.oauth.pending.lock().unwrap().contains_key(&id);
+    let pending = s.oauth.pending.lock_or_recover().contains_key(&id);
     Json(status_json(
         session.as_ref(),
         legacy_token,
@@ -437,7 +455,8 @@ pub async fn oauth_logout(
     State(s): State<AppState>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    s.oauth.pending.lock().unwrap().remove(&id);
+    // Stopped first: a sign-in in progress must not store a session after this.
+    s.oauth.cancel(&id).await;
     let path = flow::session_path(&s.data_dir, &id)?;
     flow::remove_session(&path)?;
     if let Some(src) = s.sources.get(&id) {

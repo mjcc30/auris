@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use auris_core::{AurisError, public_link};
+use auris_core::{AurisError, MutexExt, contain, public_link};
 use auris_sources::live::IcyParser;
 use axum::{
     Json,
@@ -27,6 +27,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::downloads::create_below;
 use crate::{ApiError, ApiResult, AppState};
+
+mod routes;
+pub(crate) use routes::router;
 
 /// Subfolder (in the local source) where recordings land.
 pub const RECORD_SUBDIR: &str = "Enregistrements radio";
@@ -79,7 +82,7 @@ impl RecorderHub {
     }
 
     pub fn status(&self) -> RecordStatus {
-        let inner = self.inner.lock().unwrap();
+        let inner = self.inner.lock_or_recover();
         match &*inner {
             None => RecordStatus {
                 recording: false,
@@ -93,7 +96,7 @@ impl RecorderHub {
                 error: None,
             },
             Some(s) => {
-                let sh = s.shared.lock().unwrap();
+                let sh = s.shared.lock_or_recover();
                 RecordStatus {
                     recording: true,
                     url: Some(s.url.clone()),
@@ -116,7 +119,7 @@ impl RecorderHub {
             return Err(AurisError::InvalidUri(public_link(url)));
         }
         let output_dir = &create_below(folder, RECORD_SUBDIR).map_err(AurisError::Storage)?;
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_or_recover();
         if inner.is_some() {
             return Err(AurisError::Other(
                 "un enregistrement est déjà en cours".into(),
@@ -152,8 +155,7 @@ impl RecorderHub {
     pub fn stop(&self) -> Result<RecordStatus, AurisError> {
         let mut session = self
             .inner
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .take()
             .ok_or_else(|| AurisError::Other("aucun enregistrement en cours".into()))?;
         session.stop.store(true, Ordering::SeqCst);
@@ -169,7 +171,7 @@ impl RecorderHub {
                 let _ = h.join();
             }
         }
-        let sh = session.shared.lock().unwrap();
+        let sh = session.shared.lock_or_recover();
         Ok(RecordStatus {
             recording: false,
             url: Some(session.url.clone()),
@@ -205,8 +207,9 @@ impl SegmentFile {
 
 /// Recording loop: reads the stream, strips ICY, splits by title.
 fn record_stream(url: &str, out_dir: &Path, stop: &AtomicBool, shared: &Arc<Mutex<Shared>>) {
-    if let Err(e) = try_record_stream(url, out_dir, stop, shared) {
-        shared.lock().unwrap().error = Some(e.to_string());
+    let record = contain(|| try_record_stream(url, out_dir, stop, shared));
+    if let Err(e) = record.unwrap_or_else(Err) {
+        shared.lock_or_recover().error = Some(e.to_string());
         tracing::warn!("enregistrement radio {}: {e}", public_link(url));
     }
 }
@@ -256,7 +259,7 @@ fn try_record_stream(
         }
         _ => out_dir.to_path_buf(),
     };
-    shared.lock().unwrap().dir = Some(dir.to_string_lossy().to_string());
+    shared.lock_or_recover().dir = Some(dir.to_string_lossy().to_string());
 
     let mut parser = IcyParser::new(metaint);
     let mut resp = resp;
@@ -292,7 +295,7 @@ fn try_record_stream(
                                         AurisError::other(format!("écriture segment: {e}"))
                                     })?;
                                 }
-                                shared.lock().unwrap().bytes += a.len() as u64;
+                                shared.lock_or_recover().bytes += a.len() as u64;
                             }
                         }
                         Ev::Title(t) => {
@@ -306,7 +309,7 @@ fn try_record_stream(
                                     shared,
                                 );
                                 segment_title = Some(t.clone());
-                                shared.lock().unwrap().current_title = Some(t);
+                                shared.lock_or_recover().current_title = Some(t);
                                 segment = SegmentFile::create_temp(&dir, ext)?;
                             }
                         }
@@ -367,8 +370,7 @@ fn finalize_segment(
         && let Some(name) = final_path.file_name()
     {
         shared
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .files
             .push(name.to_string_lossy().to_string());
     }
@@ -472,9 +474,7 @@ pub async fn post_start(
 /// `POST /api/radio/record/stop` — stops and finalizes, then library rescan.
 pub async fn post_stop(State(s): State<AppState>) -> ApiResult<Json<RecordStatus>> {
     let hub = s.recorder.clone();
-    let st = tokio::task::spawn_blocking(move || hub.stop())
-        .await
-        .map_err(|e| AurisError::other(format!("join stop: {e}")))??;
+    let st = auris_sources::blocking(move || hub.stop()).await??;
     // recorded tracks must show up in the library
     let _ = s.library.scan_all();
     Ok(Json(st))
@@ -595,9 +595,8 @@ pub async fn delete_local_file(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    tokio::task::spawn_blocking(move || std::fs::remove_file(&canon))
-        .await
-        .map_err(|e| AurisError::other(format!("join remove_file: {e}")))?
+    auris_sources::blocking(move || std::fs::remove_file(&canon))
+        .await?
         .map_err(|e| AurisError::Storage(format!("suppression de {name}: {e}")))?;
     let _ = s.library.scan_all();
     Ok(Json(serde_json::json!({ "removed": q.uri })))
@@ -663,9 +662,8 @@ pub async fn delete_file(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    tokio::task::spawn_blocking(move || std::fs::remove_file(&canon))
-        .await
-        .map_err(|e| AurisError::other(format!("join remove_file: {e}")))?
+    auris_sources::blocking(move || std::fs::remove_file(&canon))
+        .await?
         .map_err(|e| AurisError::Storage(format!("suppression de {name}: {e}")))?;
     let _ = s.library.scan_all();
     Ok(Json(serde_json::json!({ "removed": q.uri })))

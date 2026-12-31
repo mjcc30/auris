@@ -41,10 +41,10 @@ Self-update from the web UI, turnkey install (install.sh RPi/systemd, brew, wing
 showcase site + doc on GitHub Pages (auris.audio domain), optional access
 token, fr/en i18n, audited AA accessibility.
 Also what is left of the "should fix" findings of the 2026-12-15 audit
-(`PONYTAIL_AUDIT.md`): poisoned locks in `auris-web` (#612, #614), the split of
-`auris-web` (#619-#623) and unused `pub` items (#624). #608-#611, #613 and
-#615-#618 are done. Published `v*` releases and the `stable` update channel do
-not wait for 1.0: they come with [v0.9.1](#v091-fixes-and-stable-channel).
+(`PONYTAIL_AUDIT.md`): poisoned locks in `auris-web` (#612, #614) and unused
+`pub` items (#624). The split of `auris-web` (#619-#623) is done (#1116).
+Findings #608-#611, #613 and #615-#618 are done. Published `v*` releases and the
+`stable` update channel do not wait for 1.0: they come with [v0.9.1](#v091-fixes-and-stable-channel).
 *Exit: public 1.0, announcements, official packages.*
 
 ## v0.5.0 — Settings à la Nova (2027-06-30)

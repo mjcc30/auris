@@ -40,6 +40,7 @@ pub use routes::{
     AddBody, IdBody, ScanBody, get_devices, get_stream, parse_host_port, post_add, post_connect,
     post_disconnect, post_output, post_scan, post_stop,
 };
+pub(crate) use routes::{protected_router, public_router};
 pub use transport::{
     CastLink, ChannelLink, ConnState, Connector, default_connector, handle_incoming,
     mock_connector, read_frame, spawn_session, tls_client_config, write_frame,

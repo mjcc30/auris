@@ -208,6 +208,67 @@ fn extract_archive_drops_path_traversal_members() {
     fs::remove_dir_all(&dir).ok();
 }
 
+/// A disk holding `music/album.zip`, with a member at its root and one in a
+/// folder.
+fn disk_with_archive(tag: &str) -> (PathBuf, PathBuf) {
+    let dir = tmp_dir(tag);
+    let music = dir.join("disk").join("music");
+    fs::create_dir_all(&music).unwrap();
+    let content = big_content();
+    let zip = make_zip(&[("01.dsf", &content, false), ("CD2/02.dsf", &content, true)]);
+    write_fixture(&music, "album.zip", &zip);
+    (dir, music)
+}
+
+#[test]
+fn extraction_stops_when_the_music_folder_goes_away_1031() {
+    // during the first member, and during the last one
+    let first = big_content().len() as u64;
+    for (tag, unplugged_after) in [("gone-first", 0), ("gone-last", first)] {
+        let (dir, music) = disk_with_archive(tag);
+        let disk = dir.join("disk");
+        let result = extract_archive(&music.join("album.zip"), &music.join("album"), |done, _| {
+            if done > unplugged_after && disk.exists() {
+                fs::remove_dir_all(&disk).unwrap();
+            }
+        });
+        assert!(!disk.exists(), "{tag}: created again");
+        let error = result.unwrap_err();
+        let expected = format!("Folder not found: {}", music.display());
+        assert!(error.contains(&expected), "{tag}: {error}");
+        fs::remove_dir_all(&dir).ok();
+    }
+}
+
+/// An unmounted disk leaves its mount point, which looks like an empty music
+/// folder: the archive is gone with the disk, so nothing is made there.
+#[test]
+fn extraction_creates_nothing_once_the_archive_is_gone_1031() {
+    let (dir, music) = disk_with_archive("empty-mount");
+    let mut unmounted = false;
+    let result = extract_archive(&music.join("album.zip"), &music.join("album"), |_, _| {
+        if !unmounted {
+            fs::remove_dir_all(&music).unwrap();
+            fs::create_dir(&music).unwrap();
+            unmounted = true;
+        }
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read_dir(&music).unwrap().count(), 0);
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn extraction_never_creates_the_folder_of_its_destination_1031() {
+    let (dir, music) = disk_with_archive("no-folder");
+    let away = dir.join("away");
+    let dest = away.join("music").join("album");
+    let error = extract_archive(&music.join("album.zip"), &dest, |_, _| {}).unwrap_err();
+    assert!(error.contains("Folder not found"), "{error}");
+    assert!(!away.exists());
+    fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn extension_detection() {
     assert!(is_archive_file("Album.ZIP"));

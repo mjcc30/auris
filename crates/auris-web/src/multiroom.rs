@@ -19,14 +19,16 @@ use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 
 use crate::AppState;
-use auris_core::json_store;
+use auris_core::{MutexExt, json_store};
 
 mod beacon;
 mod handlers;
+mod peer_auth;
 mod sync;
 
 pub use beacon::spawn_beacon;
-pub use handlers::*;
+pub(crate) use handlers::router;
+pub(crate) use peer_auth::require_peer;
 
 const MCAST: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 251);
 const MCAST_PORT: u16 = 3011;
@@ -97,7 +99,6 @@ pub struct MultiroomState {
     pub clocks: Vec<PeerClockInfo>,
 }
 
-#[derive(Debug, Default)]
 pub struct MultiroomHub {
     pub self_id: String,
     pub peers: Mutex<HashMap<String, (PeerInfo, Instant)>>,
@@ -106,6 +107,8 @@ pub struct MultiroomHub {
     groups: Mutex<Vec<Group>>,
     /// Measured clock offsets (#94), refreshed by the beacon.
     pub clocks: Mutex<HashMap<String, PeerClock>>,
+    /// Proof of the access token between two Auris (#991).
+    auth: peer_auth::PeerAuth,
 }
 
 impl MultiroomHub {
@@ -121,21 +124,22 @@ impl MultiroomHub {
             groups_path,
             groups: Mutex::new(groups),
             clocks: Mutex::new(HashMap::new()),
+            auth: peer_auth::PeerAuth::new(),
         }
     }
 
     /// Known clock offset for a peer (None if never measured).
     pub fn peer_clock(&self, id: &str) -> Option<PeerClock> {
-        self.clocks.lock().unwrap().get(id).copied()
+        self.clocks.lock_or_recover().get(id).copied()
     }
 
     pub fn set_peer_clock(&self, id: &str, c: PeerClock) {
-        self.clocks.lock().unwrap().insert(id.to_string(), c);
+        self.clocks.lock_or_recover().insert(id.to_string(), c);
     }
 
     /// All measured clocks, for the UI.
     pub fn clock_infos(&self) -> Vec<PeerClockInfo> {
-        let m = self.clocks.lock().unwrap();
+        let m = self.clocks.lock_or_recover();
         let mut v: Vec<PeerClockInfo> = m
             .iter()
             .map(|(id, c)| PeerClockInfo {
@@ -153,7 +157,7 @@ impl MultiroomHub {
     /// once full, only a group member gets in, in place of a non-member.
     pub fn upsert_peer(&self, p: PeerInfo) {
         let members = self.member_ids();
-        let mut m = self.peers.lock().unwrap();
+        let mut m = self.peers.lock_or_recover();
         if m.len() >= MAX_PEERS && !m.contains_key(&p.id) {
             let cutoff = Instant::now() - PEER_TTL;
             m.retain(|_, (_, seen)| *seen > cutoff);
@@ -169,13 +173,13 @@ impl MultiroomHub {
     }
 
     fn member_ids(&self) -> HashSet<String> {
-        let groups = self.groups.lock().unwrap();
+        let groups = self.groups.lock_or_recover();
         groups.iter().flat_map(|g| g.members.clone()).collect()
     }
 
     pub fn peers(&self) -> Vec<PeerInfo> {
         let cutoff = Instant::now() - PEER_TTL;
-        let mut m = self.peers.lock().unwrap();
+        let mut m = self.peers.lock_or_recover();
         m.retain(|_, (_, seen)| *seen > cutoff);
         let mut v: Vec<PeerInfo> = m.values().map(|(p, _)| p.clone()).collect();
         v.sort_by(|a, b| a.name.cmp(&b.name));
@@ -191,7 +195,7 @@ impl MultiroomHub {
     }
 
     pub fn groups(&self) -> Vec<Group> {
-        self.groups.lock().unwrap().clone()
+        self.groups.lock_or_recover().clone()
     }
 
     fn save_groups(&self) {
@@ -199,7 +203,7 @@ impl MultiroomHub {
             return;
         };
         // held while writing: an older list must not land last
-        let groups = self.groups.lock().unwrap();
+        let groups = self.groups.lock_or_recover();
         if let Err(e) = json_store::save(path, &*groups) {
             tracing::error!("multiroom: groupes non enregistrés: {e}");
         }
@@ -211,13 +215,13 @@ impl MultiroomHub {
             name: name.trim().to_string(),
             members: vec![self.self_id.clone()],
         };
-        self.groups.lock().unwrap().push(g.clone());
+        self.groups.lock_or_recover().push(g.clone());
         self.save_groups();
         g
     }
 
     pub fn delete_group(&self, id: &str) -> bool {
-        let mut g = self.groups.lock().unwrap();
+        let mut g = self.groups.lock_or_recover();
         let n = g.len();
         g.retain(|x| x.id != id);
         let removed = g.len() != n;
@@ -229,7 +233,7 @@ impl MultiroomHub {
     }
 
     pub fn set_member(&self, group_id: &str, member: &str, add: bool) -> Option<Group> {
-        let mut g = self.groups.lock().unwrap();
+        let mut g = self.groups.lock_or_recover();
         let grp = g.iter_mut().find(|x| x.id == group_id)?;
         if add {
             if !grp.members.contains(&member.to_string()) {

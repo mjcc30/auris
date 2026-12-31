@@ -29,6 +29,8 @@ pub mod tailscale;
 mod test_env;
 #[cfg(test)]
 mod test_log;
+#[cfg(test)]
+mod test_script;
 pub mod tidal;
 pub mod transfer;
 pub mod upnp;
@@ -45,9 +47,18 @@ pub use transfer::CopyReport;
 pub use usb::{MountInfo, discover_removable};
 
 use async_trait::async_trait;
-use auris_core::{AurisError, BrowseEntry, Result};
+use auris_core::{AurisError, BrowseEntry, Result, contain};
 use std::io::{Read, Seek};
 use std::path::PathBuf;
+
+/// Runs blocking work (disk, network) on tokio's blocking threads. A panic in
+/// it is an error for the caller, who has to be waiting for the answer: it does
+/// not stop Auris (#1129).
+pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(move || contain(f))
+        .await
+        .unwrap_or(Err(AurisError::Internal))
+}
 
 /// Seekable binary stream (implements Read + Seek + Send + Sync).
 pub trait SeekRead: Read + Seek + Send + Sync {

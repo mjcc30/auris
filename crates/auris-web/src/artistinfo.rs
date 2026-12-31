@@ -15,14 +15,19 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path, State},
+    routing::get,
 };
 use serde_json::{Value, json};
 
-use auris_core::AurisError;
+use auris_core::{AurisError, MutexExt};
 
 use crate::{ApiResult, AppState, lastfm};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route("/api/library/artist_info/{artist_id}", get(get_artist_info))
+}
 
 const TTL_SECS: i64 = 600;
 /// Number of CAA covers offered in the gallery.
@@ -60,7 +65,7 @@ pub async fn get_artist_info(
         .ok_or_else(|| AurisError::ArtistNotFound(artist_id.clone()))?;
     let key = norm(&artist.name);
     let now = chrono::Utc::now().timestamp();
-    if let Some((ts, v)) = cache().lock().unwrap().get(&key)
+    if let Some((ts, v)) = cache().lock_or_recover().get(&key)
         && now - *ts < TTL_SECS
     {
         return Ok(Json(v.clone()));
@@ -161,9 +166,7 @@ pub async fn get_artist_info(
     images.dedup();
     info["images"] = json!(images);
 
-    if let Ok(mut m) = cache().lock() {
-        m.insert(key, (now, info.clone()));
-    }
+    cache().lock_or_recover().insert(key, (now, info.clone()));
     Ok(Json(info))
 }
 
@@ -172,7 +175,7 @@ async fn wikipedia_summary(s: &AppState, name: &str) -> Option<(String, Option<S
     let enc = lastfm::urlencode(name);
     for lang in ["fr", "en"] {
         let url = format!("https://{lang}.wikipedia.org/api/rest_v1/page/summary/{enc}");
-        if let Some(body) = crate::http_get_async(s, &url).await
+        if let Some(body) = crate::util::http_get_async(s, &url).await
             && let Ok(v) = serde_json::from_str::<Value>(&body)
         {
             let text = v

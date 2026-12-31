@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
-use auris_core::{AurisError, MutexExt, Result};
+use auris_core::{AurisError, MutexExt, Result, contain};
 
 /// Global registry URL -> current ICY title (`StreamTitle`).
 static RADIO_TITLES: LazyLock<Mutex<HashMap<String, String>>> =
@@ -358,29 +358,25 @@ pub fn open_live(url: &str) -> Result<LiveStream> {
             let mut parser = IcyParser::new(metaint);
             let mut resp = resp;
             let mut raw = [0u8; 16 * 1024];
-            loop {
-                if inner2.is_closed() {
-                    break;
-                }
-                match resp.read(&mut raw) {
-                    Ok(0) => {
-                        inner2.finish(None);
-                        break;
-                    }
-                    Ok(n) => {
-                        let mut audio = Vec::with_capacity(n);
-                        let title = parser.push(&raw[..n], &mut audio);
-                        if let Some(t) = &title {
-                            set_radio_title(&url2, Some(t.clone()));
+            let end = contain(|| {
+                while !inner2.is_closed() {
+                    match resp.read(&mut raw) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            let mut audio = Vec::with_capacity(n);
+                            let title = parser.push(&raw[..n], &mut audio);
+                            if let Some(t) = &title {
+                                set_radio_title(&url2, Some(t.clone()));
+                            }
+                            inner2.push(&audio);
                         }
-                        inner2.push(&audio);
-                    }
-                    Err(e) => {
-                        inner2.finish(Some(e.to_string()));
-                        break;
+                        Err(e) => return Some(e.to_string()),
                     }
                 }
-            }
+                None
+            });
+            // the player waits for the next bytes: it must learn that none come
+            inner2.finish(end.unwrap_or_else(|e| Some(e.to_string())));
             set_radio_title(&url2, None);
         })
         .map_err(|e| AurisError::other(format!("spawn thread live: {e}")))?;
@@ -397,7 +393,7 @@ pub fn open_live_offthread(url: &str) -> Result<LiveStream> {
     std::thread::Builder::new()
         .name("auris-live-open".into())
         .spawn(move || {
-            let _ = tx.send(open_live(&url));
+            let _ = tx.send(contain(|| open_live(&url)).unwrap_or_else(Err));
         })
         .map_err(|e| AurisError::other(format!("spawn open live: {e}")))?;
     rx.recv()

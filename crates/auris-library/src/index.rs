@@ -247,7 +247,9 @@ pub(crate) async fn probe_and_store(
                             id: id.clone(),
                             title: t.album.clone(),
                             artist: t.album_artist.clone(),
-                            year: t.year,
+                            // files are read in parallel: the regrouping at
+                            // the end of the scan gives the year (#1033)
+                            year: None,
                             cover_track_id: None,
                             track_count: 0,
                             duration_secs: 0.0,

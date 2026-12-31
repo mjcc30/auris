@@ -44,8 +44,8 @@ pub struct ServerControl {
 pub type DeviceLister = Arc<dyn Fn() -> Vec<auris_core::AudioDeviceInfo> + Send + Sync>;
 
 /// External HTTP GET (lrclib.net, Wikipedia), injectable for tests.
-/// Returns the response body, or None if the request failed.
-pub type ExtHttpGet = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+/// Returns the body of a 2xx answer, else the status (`None`: no answer).
+pub type ExtHttpGet = Arc<dyn Fn(&str) -> Result<String, Option<u16>> + Send + Sync>;
 
 /// Shared web application state.
 #[derive(Clone)]
@@ -256,7 +256,7 @@ impl AppState {
 
     pub(crate) fn persist_settings(&self) {
         if let Some(sink) = &self.settings_sink {
-            sink(&self.settings.read().unwrap());
+            sink(&self.settings.read_or_recover());
         }
     }
 

@@ -113,9 +113,10 @@ impl Updater {
 
     /// Nightly channel (#201): available when the `nightly` release was published
     /// after this build, or when its commit differs from this binary's (#380: a
-    /// local "dirty" build newer than the published release must still offer the
-    /// update). Never when its commit is older than this binary's (#971), if both
-    /// dates are known. A build that cannot be compared says so in `error`.
+    /// local "dirty" build must still offer the update when it is newer than the
+    /// published release by its build date). Never when the commit of the release
+    /// is older than the one of this binary (#971, commit dates, not build dates),
+    /// if both are known. A build that cannot be compared says so in `error`.
     pub(crate) fn check_nightly(&self) -> Result<UpdateInfo> {
         let rel = self.fetch_release("nightly")?;
         let published_unix = Self::nightly_published_unix(&rel);

@@ -11,8 +11,9 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 
 use axum::{
-    Json,
+    Json, Router,
     extract::{Path as AxumPath, State},
+    routing::{delete, get, post},
 };
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,20 @@ mod directory;
 
 pub use artist::*;
 pub use directory::*;
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/radios", get(get_radios).post(post_radio))
+        .route("/api/radios/dir/genres", get(get_dir_genres))
+        .route("/api/radios/dir/countries", get(get_dir_countries))
+        .route("/api/radios/dir/stations", get(get_dir_stations))
+        .route("/api/radios/selection", get(get_selection))
+        .route("/api/radios/artist", get(get_artist_radio))
+        .route("/api/radios/artist-radio", post(post_artist_radio))
+        .route("/api/radios/play-url", post(post_play_url))
+        .route("/api/radios/{id}", delete(delete_radio))
+        .route("/api/radios/{id}/play", post(post_radio_play))
+}
 
 /// Radios shipped with Auris: (id, name, stream URL).
 pub const BUILTIN: &[(&str, &str, &str)] = &[

@@ -44,25 +44,28 @@ pub enum ProbePath {
     Unknown,
 }
 
-/// Pure routing of a relative path (`track/<id>`, `album/<id>`, ...).
+/// Pure routing of a relative path (`track/<id>`, `album/<id>`, ...). The id
+/// goes into the address of the embed page: anything else than a Spotify id is
+/// unknown (#881).
 #[doc(hidden)]
 pub fn parse_rel(rel: &str) -> ProbePath {
     let rel = rel.trim_matches('/');
-    match rel {
-        "" => ProbePath::Root,
-        other => {
-            if let Some(rest) = other.strip_prefix("track/") {
-                ProbePath::Track(rest.to_string())
-            } else if let Some(rest) = other.strip_prefix("album/") {
-                ProbePath::Album(rest.to_string())
-            } else if let Some(rest) = other.strip_prefix("playlist/") {
-                ProbePath::Playlist(rest.to_string())
-            } else if let Some(rest) = other.strip_prefix("artist/") {
-                ProbePath::Artist(rest.to_string())
-            } else {
-                ProbePath::Unknown
-            }
-        }
+    if rel.is_empty() {
+        return ProbePath::Root;
+    }
+    let Some((kind, id)) = rel.split_once('/') else {
+        return ProbePath::Unknown;
+    };
+    if !spotify_link::is_spotify_id(id) {
+        return ProbePath::Unknown;
+    }
+    let id = id.to_string();
+    match kind {
+        "track" => ProbePath::Track(id),
+        "album" => ProbePath::Album(id),
+        "playlist" => ProbePath::Playlist(id),
+        "artist" => ProbePath::Artist(id),
+        _ => ProbePath::Unknown,
     }
 }
 
@@ -293,23 +296,17 @@ impl SourceBackend for SpotifyProbeSource {
         let previews = self.preview_cache.clone();
         let covers = self.cover_cache.clone();
         let fetch = self.fetch.clone();
-        tokio::task::spawn_blocking(move || list_sync(&src_id, &rel, &previews, &covers, &fetch))
-            .await
-            .map_err(|e| AurisError::other(format!("spotify probe list (join): {e}")))?
+        crate::blocking(move || list_sync(&src_id, &rel, &previews, &covers, &fetch)).await?
     }
 
     async fn open(&self, rel_path: &str) -> Result<Box<dyn SeekRead>> {
-        let rel = rel_path.trim_matches('/').to_string();
-        let track_id = rel
-            .strip_prefix("track/")
-            .ok_or_else(|| AurisError::InvalidUri(rel_path.to_string()))?
-            .to_string();
+        let ProbePath::Track(track_id) = parse_rel(rel_path) else {
+            return Err(AurisError::InvalidUri(rel_path.to_string()));
+        };
         let previews = self.preview_cache.clone();
         let fetch = self.fetch.clone();
         let open_url = self.open_url.clone();
-        tokio::task::spawn_blocking(move || open_sync(&track_id, &previews, &fetch, &open_url))
-            .await
-            .map_err(|e| AurisError::other(format!("spotify probe open (join): {e}")))?
+        crate::blocking(move || open_sync(&track_id, &previews, &fetch, &open_url)).await?
     }
 
     /// Cover of a browse path (#872): served from the cache populated by

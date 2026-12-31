@@ -6,8 +6,8 @@
 
 use std::time::Duration;
 
-use auris_core::Track;
 use auris_core::settings::ListenBrainzSettings;
+use auris_core::{RwLockExt, Track};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -114,7 +114,7 @@ impl ListenBrainzClient {
 
 /// Extracts the current ListenBrainz settings (for the handlers).
 pub fn lb_cfg(s: &AppState) -> ListenBrainzSettings {
-    s.settings.read().unwrap().listenbrainz.clone()
+    s.settings.read_or_recover().listenbrainz.clone()
 }
 
 #[cfg(test)]

@@ -2,45 +2,41 @@
 
 use std::net::{SocketAddr, UdpSocket};
 
-use super::sync::estimate_clock_blocking;
+use super::sync::estimate_clock;
 use super::*;
+use auris_core::RwLockExt;
 
 /// Starts the beacon loop (send every 20 s + receive beacons from
-/// other instances) and the clock loop. Dedicated threads, never panic.
+/// other instances, on its own thread) and the clock loop.
 pub fn spawn_beacon(state: AppState) {
-    let clock_state = state.clone();
+    tokio::spawn(clock_loop(state.clone()));
     let _ = std::thread::Builder::new()
         .name("auris-multiroom".into())
         .spawn(move || beacon_loop(state));
-    let _ = std::thread::Builder::new()
-        .name("auris-mr-clock".into())
-        .spawn(move || clock_loop(clock_state));
 }
 
 /// Refreshes the clock offsets of online group members every 5 s (#94).
-/// Probes block up to 3 s each, hence not on the beacon thread.
-fn clock_loop(state: AppState) {
+async fn clock_loop(state: AppState) {
+    let client = reqwest::Client::new();
     loop {
         for p in state.multiroom.probe_targets() {
-            if let Some(c) = estimate_clock_blocking(&p.base) {
+            if let Some(c) = estimate_clock(&state, &client, &p, false).await {
                 state.multiroom.set_peer_clock(&p.id, c);
             }
         }
-        std::thread::sleep(Duration::from_secs(5));
+        tokio::time::sleep(Duration::from_secs(5)).await;
     }
 }
 
 fn self_base(state: &AppState) -> String {
     let port = state
         .bound_addr
-        .read()
-        .unwrap()
+        .read_or_recover()
         .map(|a| a.port())
         .unwrap_or(3000);
     let ip = state
         .bound_addr
-        .read()
-        .unwrap()
+        .read_or_recover()
         .map(|a| a.ip())
         .filter(|ip| !ip.is_unspecified())
         .map(|ip| ip.to_string())
