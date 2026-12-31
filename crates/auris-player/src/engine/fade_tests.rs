@@ -128,6 +128,7 @@ impl Scene {
             let frames = chunk.data.frames(2) as u64;
             self.engine.frames_out.fetch_add(frames, Ordering::SeqCst);
         }
+        self.engine.maybe_finalize_pending();
         self.engine.follow_queued();
         self.engine.release_faded();
     }
@@ -364,7 +365,6 @@ fn automix_follows_a_track_that_ends_early_1082() {
     s.engine.maybe_finalize_pending();
     assert!(!s.engine.next_is_queued(), "far from the fade");
     s.engine.handle_worker_msg(WorkerMsg::EndOfTrack);
-    s.engine.maybe_finalize_pending();
     s.until("never started", |s| s.shown() == Some(1));
 }
 
