@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use auris_core::{AurisError, MutexExt, Result};
+use auris_core::{AurisError, MutexExt, Result, contain};
 use tokio::sync::{Notify, Semaphore, oneshot};
 
 use crate::manager::block_on;
@@ -78,7 +78,7 @@ impl Folder {
     }
 
     /// Runs `work` and waits for it as long as the folder answers. Refused at
-    /// once while an earlier call hangs.
+    /// once while an earlier call hangs. A panic in `work` is an error.
     ///
     /// No tokio timer here: polled while the server stops, it would panic, and
     /// requests do wait for a hung folder at that moment.
@@ -100,16 +100,15 @@ impl Folder {
         spawn("auris-folder", move || {
             #[cfg(test)]
             crate::test_hang::touch(&folder.path);
-            let out = work(&call);
+            // not carried from the caller's thread: a panic would stop Auris (#1129)
+            let out = contain(|| work(&call));
             // before the answer: the next call finds a free turn
             drop((call, turn, folder));
             drop(tx.send(out));
         })?;
         tokio::select! {
             biased;
-            out = rx => out.map_err(|_| {
-                AurisError::other(format!("interrupted: {}", self.path.display()))
-            }),
+            out = rx => out.unwrap_or(Err(AurisError::Internal)),
             () = self.hung.notified() => Err(self.no_answer()),
         }
     }
@@ -344,6 +343,30 @@ mod tests {
         }
         runtime.shutdown_timeout(Duration::ZERO);
         assert!(request.join().expect("no panic").is_err());
+    }
+
+    /// With the hook of the server, in a process of its own: a folder thread
+    /// that is not contained would stop it (#1129).
+    #[test]
+    fn a_panic_on_a_folder_is_an_error_1011() {
+        const CHILD: &str = "AURIS_TEST_FOLDER_PANIC";
+        if std::env::var_os(CHILD).is_some() {
+            auris_core::abort_on_panic();
+            let folder = folder();
+            let broken = folder.call_blocking(|_| panic!("simulated bug in a folder"));
+            assert!(matches!(broken, Err(AurisError::Internal)), "{broken:?}");
+            assert_eq!(running(&folder), 0);
+            assert_eq!(folder.call_blocking(|_| 7).unwrap(), 7);
+            return;
+        }
+        let name = "folder::tests::a_panic_on_a_folder_is_an_error_1011";
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{child:?}");
+        assert!(String::from_utf8_lossy(&child.stderr).contains("simulated bug in a folder"));
     }
 
     #[test]
