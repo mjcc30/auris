@@ -50,6 +50,11 @@ impl Old {
         })
     }
 
+    /// To keep the other Auris away for longer.
+    pub(super) fn into_locks(self) -> Vec<Lock> {
+        self.locks.into_iter().map(|(_, lock)| lock).collect()
+    }
+
     pub(super) fn size(&self) -> u64 {
         self.files.iter().map(|(_, size)| size).sum()
     }

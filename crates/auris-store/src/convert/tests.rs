@@ -394,13 +394,30 @@ fn a_second_auris_is_refused() {
     assert_eq!(new_files(&folder.0), ["library.lock"]);
     drop(other);
 
-    let first = start(&folder.0);
+    // sled has ended once its file can be locked
+    drop(retry(|| files::lock(&folder.0.join("library/db"))).unwrap());
+    let before = old_files(&folder);
+    // the start that converts, and a later one
+    for _ in 0..2 {
+        let first = start(&folder.0);
+        let busy = start_with(&folder.0, SETTINGS, &plenty).err();
+        assert!(
+            matches!(&busy, Some(StoreError::Busy(m)) if m.contains("library.lock")),
+            "{busy:?}"
+        );
+        // without the switch
+        let busy = open_sled(&folder.0, None).err();
+        assert!(matches!(&busy, Some(StoreError::Busy(_))), "{busy:?}");
+        drop(first);
+        assert!(old_files(&folder) == before, "the old folder has changed");
+    }
+    // as today, once the first one has stopped
+    check_healthy(&*open_sled(&folder.0, None).unwrap());
+    // and one without the switch is not joined by one that has it
+    let other = retry(|| open_sled(&folder.0, None)).unwrap();
     let busy = start_with(&folder.0, SETTINGS, &plenty).err();
-    assert!(
-        matches!(&busy, Some(StoreError::Busy(m)) if m.contains("library.lock")),
-        "{busy:?}"
-    );
-    drop(first);
+    assert!(matches!(&busy, Some(StoreError::Busy(_))), "{busy:?}");
+    drop(other);
 }
 
 /// Neither an empty library nor the old one, which has less.

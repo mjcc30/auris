@@ -74,6 +74,8 @@ pub(crate) struct SqliteStore {
     holders: Mutex<HashSet<ThreadId>>,
     dir: PathBuf,
     min_free_bytes: u64,
+    /// See `keep_locked`.
+    old: Mutex<Vec<Lock>>,
     /// Last: released once the connections are closed.
     _lock: Lock,
 }
@@ -126,8 +128,15 @@ impl SqliteStore {
             holders: Mutex::default(),
             dir: dir.to_path_buf(),
             min_free_bytes: settings.min_free_bytes,
+            old: Mutex::default(),
             _lock: lock,
         })
+    }
+
+    /// Until the end, or a reset: the files of sled, which an Auris that knows
+    /// nothing of `LOCK` would open.
+    pub(crate) fn keep_locked(&mut self, old: Vec<Lock>) {
+        self.old = Mutex::new(old);
     }
 
     fn reader(&self, i: usize) -> &Mutex<Connection> {
@@ -215,6 +224,8 @@ impl Store for SqliteStore {
         if let Err(e) = self.writer.lock_or_recover().execute_batch(clean) {
             tracing::warn!("library: emptied, but its file is not smaller: {e}");
         }
+        // a network folder keeps a file that is open
+        self.old.lock_or_recover().clear();
         files::remove_old(&self.dir)
     }
 }

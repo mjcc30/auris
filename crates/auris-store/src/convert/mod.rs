@@ -42,7 +42,8 @@ fn open_with(
     keep: KeepPicture,
 ) -> Result<Box<dyn Store>> {
     let work = dir.join(WORK_DIR);
-    // an older Auris must not change what is copied
+    // until Auris stops: one without the switch, or an older one, must not change
+    // what is copied, nor remove pictures that only this library names
     let old = match Old::open(dir) {
         Err(e @ StoreError::Busy(_)) => return Err(e),
         old => old,
@@ -66,8 +67,11 @@ fn open_with(
             return open_sled(dir, None);
         }
     }
-    drop(old);
-    let store = SqliteStore::open_locked(dir, settings, lock)?;
+    let mut store = SqliteStore::open_locked(dir, settings, lock)?;
+    match old {
+        Ok(old) => store.keep_locked(old.into_locks()),
+        Err(e) => tracing::warn!("library: the old folder is not locked: {e}"),
+    }
     // only for a message: the start goes on without it
     let now = old::mark(dir).unwrap_or_default();
     if now.is_some() && now != store.converted_from()? {
