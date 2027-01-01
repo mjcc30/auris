@@ -22,7 +22,7 @@ pub(super) fn put(db: &sled::Db, tree: &str, key: &str, value: &[u8]) {
     db.open_tree(tree).unwrap().insert(key, value).unwrap();
 }
 
-fn put_json(db: &sled::Db, tree: &str, key: &str, value: &impl Serialize) {
+pub(super) fn put_json(db: &sled::Db, tree: &str, key: &str, value: &impl Serialize) {
     put(db, tree, key, &serde_json::to_vec(value).unwrap());
 }
 

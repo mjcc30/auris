@@ -277,6 +277,77 @@ fn a_damaged_track_keeps_its_id() {
     contract::damaged_track(&store, |id| raw(&store, TRACKS, id, b"{"));
 }
 
+/// Auris in use must not take favorites the disk does not give for damaged ones,
+/// which are none: the next favorite would replace them all. A conversion does,
+/// and goes on with the rest.
+#[test]
+fn favorites_the_disk_does_not_give_are_not_replaced() {
+    let folder = Folder::new();
+    // over a quarter of a segment of sled: in a file of its own
+    let long = "x".repeat(300_000);
+    let first = store(&folder);
+    let mut c = first.change().unwrap();
+    c.set_favorite(FavKind::Track, &long, true).unwrap();
+    c.set_bio("large", &long).unwrap();
+    c.set_rating("t", 4).unwrap();
+    c.commit().unwrap();
+    drop(first);
+    // sled writes the snapshot of the log when it opens it
+    drop(open(&folder.0).unwrap());
+    let library = folder.0.join("library");
+    drop(files::retry(|| files::lock(&library.join("db"))).unwrap());
+    let (blobs, away) = (library.join("blobs"), folder.0.join("away"));
+    std::fs::rename(&blobs, &away).unwrap();
+    std::fs::create_dir(&blobs).unwrap();
+
+    let used = open(&folder.0).unwrap();
+    let read = used.view().unwrap().favorites().map(drop);
+    assert!(matches!(&read, Err(StoreError::Io(_))), "{read:?}");
+    let mut c = used.change().unwrap();
+    assert!(c.set_favorite(FavKind::Track, "t", true).is_err());
+    assert!(c.commit().is_err());
+    drop(used);
+
+    let copy = files::retry(|| SledStore::copy(&folder.0)).unwrap();
+    let v = copy.long_view().unwrap();
+    assert_eq!(v.ratings().unwrap()["t"], 4);
+    assert_eq!(v.damaged(), 0, "nothing lost so far");
+    assert!(v.favorites().unwrap().tracks.is_empty());
+    assert_eq!(v.damaged(), 1);
+    v.each_kept(&mut |_| panic!("no biography can be read"))
+        .unwrap();
+    assert_eq!(v.damaged(), 2);
+    drop(v);
+    drop(copy);
+
+    // the disk answers again
+    drop(files::retry(|| files::lock(&library.join("db"))).unwrap());
+    std::fs::remove_dir_all(&blobs).unwrap();
+    std::fs::rename(&away, &blobs).unwrap();
+    let store = open(&folder.0).unwrap();
+    assert_eq!(store.view().unwrap().favorites().unwrap().tracks, [long]);
+}
+
+/// Nor what the other database would open at the next start.
+#[test]
+fn a_reset_leaves_nothing_to_the_next_start() {
+    let folder = Folder::new();
+    let first = open(&folder.0).unwrap();
+    let mut c = first.change().unwrap();
+    c.set_favorite(FavKind::Track, "t", true).unwrap();
+    c.commit().unwrap();
+    for name in [files::SQLITE, files::SQLITE_LOG[0], files::LOCK] {
+        std::fs::write(folder.0.join(name), "records").unwrap();
+    }
+    std::fs::create_dir(folder.0.join(files::WORK_DIR)).unwrap();
+    first.reset().unwrap();
+    let left: Vec<_> = std::fs::read_dir(&folder.0).unwrap().flatten().collect();
+    assert!(left.is_empty(), "{left:?}");
+    drop(first);
+    let store = open(&folder.0).unwrap();
+    assert!(store.view().unwrap().favorites().unwrap().tracks.is_empty());
+}
+
 /// The trees, the keys and the values of Auris 0.9.1: it must open this folder
 /// again.
 #[test]

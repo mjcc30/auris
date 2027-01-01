@@ -198,7 +198,11 @@ fn open_copy(old: &Old, work: &Path) -> Result<SledStore> {
 fn at(_step: &str) {}
 
 #[cfg(test)]
+mod fill_tests;
+#[cfg(test)]
 mod fixture;
+#[cfg(test)]
+mod start_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -363,6 +363,8 @@ fn error(e: rusqlite::Error) -> StoreError {
 }
 
 #[cfg(test)]
+mod close_tests;
+#[cfg(test)]
 pub(crate) mod refusing;
 #[cfg(test)]
 mod tests;
