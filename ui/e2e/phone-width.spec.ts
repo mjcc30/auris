@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // #1133: `main.content` scrolls on its own, so the document never was too wide while pages slid
 // sideways on a phone. These scenarios measure the content box, with long titles.
@@ -161,6 +161,9 @@ for (const width of [320, 360, 412]) {
       await expect(page.locator("main.content .tracks tbody tr")).toHaveCount(3);
       await fits(page);
       expect(await smallTargets(page)).toEqual([]);
+      // The names of the columns leave the eye, not the screen readers.
+      await expect(page.getByRole("columnheader", { name: "Progression" })).toHaveCount(1);
+      expect((await page.locator("main.content thead").boundingBox())!.height).toBeLessThanOrEqual(1);
     });
 
     test("search, favorites, my radios and plugins", async ({ page }) => {
@@ -187,6 +190,91 @@ for (const width of [320, 360, 412]) {
       await page.locator(".sys-icons button[aria-label='Multiroom']").dispatchEvent("click");
       await expect(page.locator(".mr-group")).toBeVisible();
       await fits(page);
+    });
+  });
+}
+
+// Ordinary names, as a real library and a real feed give them: a narrow screen neither cuts a
+// word in the middle nor hides a detail.
+const mozart = { ...tracks[2], title: "Symphony No. 40 in G minor", track_number: 1, composer: "Wolfgang Amadeus Mozart", producer: "Deutsche Grammophon", isrc: "DEF056730210" };
+const show = { id: "s1", title: "The Daily Science Hour", author: "Public Radio International", feed_url: "http://podcast.test/feed.xml", artwork: "", description: "", subscribed: true };
+const episode = (i: number, title: string) => ({ id: `e${i}`, title, url: `http://podcast.test/${i}.mp3`, pub_date: "Tue, 10 Jun 2025 04:00:00 +0000", duration_secs: 3753, description: "", image: "", length_bytes: null });
+const station = { id: "st", name: "Radio Paradise Main Mix", url: "http://radio.test/stream", favicon: "", bitrate: 320, codec: "aac", votes: 1, tags: "eclectic,progressive rock,electronica", country: "The United States Of America" };
+const ORDINARY: [RegExp, unknown][] = [
+  [/\/api\/library\/albums\/al-\d$/, { album: albums[0], cover_url: null, tracks: [mozart, { ...mozart, id: "long-3", track_number: 2, producer: null }] }],
+  [/\/api\/podcasts\/subscriptions$/, [show]],
+  [/\/api\/podcasts\/feed/, { ...show, episodes: [episode(1, "How the oceans keep their memory of the last ice age"), episode(2, "Questions from listeners")] }],
+  [/\/api\/radios\/dir\/stations/, [station]],
+];
+
+/** Words that stand on two lines. */
+const brokenWords = (box: Locator) => box.evaluateAll((els) => els.flatMap((el) => {
+  const broken: string[] = [];
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    for (const word of node.textContent!.matchAll(/\S+/g)) {
+      const range = document.createRange();
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) broken.push(word[0]);
+    }
+  }
+  return broken;
+}));
+
+/** Texts larger than their box. */
+const cutTexts = (texts: Locator) => texts.evaluateAll((els) =>
+  els.filter((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1).map((el) => el.textContent));
+
+for (const width of [320, 360, 412]) {
+  test.describe(`ordinary names stay readable at ${width} px (#1133)`, () => {
+    test.use({ viewport: { width, height: 800 }, hasTouch: true });
+    test.beforeEach(async ({ page }) => {
+      await setUp(page);
+      for (const [pattern, body] of ORDINARY) await page.route(pattern, (route) => route.fulfill({ json: body }));
+    });
+
+    const openRadios = async (page: Page, tile: string) => {
+      await open(page, "Radios");
+      await page.locator("main.content .card", { hasText: tile }).click();
+    };
+    const rowsReadable = async (page: Page) => {
+      await fits(page);
+      expect(await cutTexts(page.locator(".browse-row .name, .browse-row .meta"))).toEqual([]);
+      expect(await brokenWords(page.locator(".browse-row"))).toEqual([]);
+      // The details stand right under the name.
+      const name = (await page.locator(".browse-row .name").first().boundingBox())!;
+      const meta = (await page.locator(".browse-row .meta").first().boundingBox())!;
+      expect(meta.x).toBe(name.x);
+      expect(meta.y - name.y - name.height).toBeLessThan(12);
+    };
+
+    test("the credits of an album: whole words, each with its label", async ({ page }) => {
+      await open(page, "Bibliothèque");
+      await page.locator(".seg-btn", { hasText: "Albums" }).click();
+      await page.locator("main.content .card .t").first().click();
+      const credits = page.locator("main.content table.tracks").nth(1);
+      await expect(credits).toContainText("Wolfgang Amadeus Mozart");
+      await fits(page);
+      expect(await brokenWords(credits)).toEqual([]);
+      const labels = await credits.locator("tbody tr").first().locator("td").evaluateAll((cells) => cells.map((c) => getComputedStyle(c, "::before").content));
+      expect(labels.slice(2)).toEqual(['"Compositeur"', '"Producteur"', '"ISRC"']);
+      // No label without its value.
+      await expect(credits.locator("tbody tr").nth(1).locator("td").nth(3)).toBeHidden();
+      await expect(credits.getByRole("columnheader")).toHaveCount(5);
+    });
+
+    test("an episode: its title, its date and its duration", async ({ page }) => {
+      await openRadios(page, "Podcasts");
+      await page.locator(".browse-row", { hasText: show.title }).click();
+      await expect(page.locator(".browse-row .meta").first()).toHaveText("Tue, 10 Jun 2025 04:00:00 +0000 · 62:33");
+      await rowsReadable(page);
+    });
+
+    test("a radio station: its codec, country and tags", async ({ page }) => {
+      await openRadios(page, "Top radios");
+      await expect(page.locator(".browse-row .meta").first()).toContainText("electronica");
+      await rowsReadable(page);
     });
   });
 }

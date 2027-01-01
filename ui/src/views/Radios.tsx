@@ -90,7 +90,7 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
     const current = playing?.uri === r.url;
     const liveTitle = current && state?.is_live ? state.stream_title : null;
     return (
-      <div key={r.id} {...playingProps(current && list.findIndex((x) => x.url === r.url) === i, "browse-row")} onClick={() => play(r)}
+      <div key={r.id} {...playingProps(current && list.findIndex((x) => x.url === r.url) === i, "browse-row two-line")} onClick={() => play(r)}
         onContextMenu={(ev) => openMenu(ev, { kind: "entry", entry: r })} title={r.url}>
         <span className="row-ico"><Icon name="radio" size={20} /></span>
         <span className="name">{r.name}</span>
@@ -110,7 +110,7 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
     ].filter(Boolean);
     const favBroken = st.favicon !== "" && brokenFav.has(st.favicon);
     return (
-      <div key={st.id || st.url} {...playingProps(current && list.findIndex((x) => x.url === st.url) === i, "browse-row")} onClick={() => playStation(st)}
+      <div key={st.id || st.url} {...playingProps(current && list.findIndex((x) => x.url === st.url) === i, "browse-row two-line")} onClick={() => playStation(st)}
         onContextMenu={(ev) => openMenu(ev, { kind: "station", station: st })} title={st.url}>
         <span className="row-ico">
           {st.favicon && !favBroken
@@ -159,7 +159,7 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
     act(() => api.playPodcastEpisode({ url: ep.url, title: ep.title, show, duration_secs: ep.duration_secs }), `Lecture de « ${ep.title} »`);
 
   const showRow = (s: PodcastShow) => (
-    <div key={s.id} className="browse-row" onClick={() => setView(`podshow:${encodeURIComponent(s.feed_url)}`)} title={s.feed_url}>
+    <div key={s.id} className="browse-row two-line" onClick={() => setView(`podshow:${encodeURIComponent(s.feed_url)}`)} title={s.feed_url}>
       <span className="row-ico">
         {s.artwork ? <img src={s.artwork} alt="" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "cover" }} /> : <Icon name="podcast" size={20} />}
       </span>
@@ -176,7 +176,7 @@ export function Radios({ state, act, say }: { state: PlayerState | null; act: (f
     const current = playing?.uri === ep.url;
     const dur = ep.duration_secs ? fmtTime(ep.duration_secs) : "";
     return (
-      <div key={ep.id} {...playingProps(current && list.findIndex((x) => x.url === ep.url) === i, "browse-row")} onClick={() => playEpisode(ep, show)} title={ep.url}>
+      <div key={ep.id} {...playingProps(current && list.findIndex((x) => x.url === ep.url) === i, "browse-row two-line")} onClick={() => playEpisode(ep, show)} title={ep.url}>
         <span className="row-ico">
           {ep.image ? <img src={ep.image} alt="" style={{ width: 20, height: 20, borderRadius: 4, objectFit: "cover" }} /> : <Icon name="play" size={20} />}
         </span>
