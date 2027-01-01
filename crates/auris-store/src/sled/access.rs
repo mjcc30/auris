@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 use sled::IVec;
 
 use super::user::Lists;
-use super::{Overlay, SledStore, error};
+use super::{Overlay, SledStore, error, salvage};
 use crate::{Change, Result, StoreError, View};
 
 pub(super) struct Access<'a> {
@@ -93,6 +93,7 @@ impl<'a> Access<'a> {
     pub(super) fn get(&self, tree: &'static str, key: &str) -> Result<Option<IVec>> {
         // the tree first: a change writes the overlay of a view before the tree
         let stored = match self.refused(self.store.shared.tree(tree))? {
+            Some(tree) if self.store.salvage => salvage::read(|| tree.get(key))?,
             Some(tree) => self.refused(tree.get(key).map_err(error))?,
             None => None,
         };
@@ -121,7 +122,14 @@ impl<'a> Access<'a> {
             Result::Ok(())
         };
         let mut from = Bound::Included(IVec::from(prefix));
-        let tree = self.refused(self.store.shared.tree(name))?;
+        let mut tree = self.refused(self.store.shared.tree(name))?;
+        if let Some(tree) = tree.take_if(|_| self.store.salvage) {
+            // whoever converts asks for whole trees, and changes none of them
+            if !salvage::each(&tree, &mut give)? {
+                tracing::warn!("library: a part of {name} cannot be read");
+                self.damaged.set(self.damaged.get() + 1);
+            }
+        }
         for entry in tree.iter().flat_map(|tree| tree.scan_prefix(prefix)) {
             let (key, value) = self.refused(entry.map_err(error))?;
             // what the overlay has before this key, and for it
@@ -179,7 +187,11 @@ impl<'a> Access<'a> {
         key: &str,
     ) -> Result<Option<T>> {
         let found = self.get(tree, key)?;
-        found.map(|value| json(&value)).transpose()
+        let record = found.map(|value| json(&value)).transpose();
+        record.map_err(|e| match e {
+            StoreError::Damaged(e) => StoreError::Damaged(format!("{tree}: {e}")),
+            e => e,
+        })
     }
 
     pub(super) fn put(

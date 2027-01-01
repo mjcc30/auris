@@ -10,7 +10,7 @@ use std::time::Duration;
 use auris_core::MutexExt;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
-use crate::files::{self, LOCK, Lock, SQLITE as FILE, file_error, lock};
+use crate::files::{self, LOCK, Lock, SQLITE as FILE, SQLITE_LOG, file_error, lock};
 use crate::{Change, Result, Store, StoreError, View};
 
 mod access;
@@ -24,6 +24,8 @@ use table::META;
 /// `user_version` of the file. A change of the tables adds one, and a step to
 /// `create` for the files of the version before.
 const VERSION: u32 = 1;
+/// Key in `META`.
+const CONVERTED_FROM: &str = "converted_from";
 /// What the tests change.
 #[derive(Clone, Copy)]
 pub(crate) struct Settings {
@@ -46,7 +48,8 @@ pub(crate) const SETTINGS: Settings = Settings {
 };
 
 /// Opens, or creates, the library in `dir`.
-pub fn open_sqlite(dir: &Path) -> Result<Box<dyn Store>> {
+#[cfg(test)]
+pub(crate) fn open_sqlite(dir: &Path) -> Result<Box<dyn Store>> {
     let lock = lock_folder(dir)?;
     Ok(Box::new(SqliteStore::open_locked(dir, SETTINGS, lock)?))
 }
@@ -64,7 +67,6 @@ pub(crate) struct SqliteStore {
 }
 
 impl SqliteStore {
-    #[cfg(test)]
     pub(crate) fn open(dir: &Path, settings: Settings) -> Result<Self> {
         Self::open_locked(dir, settings, lock_folder(dir)?)
     }
@@ -98,6 +100,34 @@ impl SqliteStore {
 
     fn reader(&self, i: usize) -> &Mutex<Connection> {
         self.readers.as_ref().map_or(&self.writer, |r| &r[i])
+    }
+
+    /// The old library as it was when this one was made from it.
+    pub(crate) fn converted_from(&self) -> Result<Option<String>> {
+        let v = Access::begin(self, self.reader(0), "BEGIN")?;
+        v.find(&META, &[(0, CONVERTED_FROM)], |row| row.get(1))
+    }
+
+    pub(crate) fn set_converted_from(&self, mark: &str) -> Result<()> {
+        let c = Access::begin(self, &self.writer, "BEGIN IMMEDIATE")?;
+        c.put(&META, &[CONVERTED_FROM.into(), mark.into()])?;
+        Box::new(c).commit()
+    }
+
+    /// Closes it with everything in `FILE` alone: it can be moved.
+    pub(crate) fn close(self) -> Result<()> {
+        let all = "PRAGMA wal_checkpoint(TRUNCATE)";
+        let busy = self
+            .writer
+            .lock_or_recover()
+            .query_row(all, [], |row| row.get::<_, i64>(0))
+            .map_err(error)?;
+        let log = self.dir.join(SQLITE_LOG[0]);
+        drop(self);
+        if busy != 0 || std::fs::metadata(&log).is_ok_and(|m| m.len() > 0) {
+            return Err(StoreError::Io(format!("{} not emptied", log.display())));
+        }
+        Ok(())
     }
 }
 
