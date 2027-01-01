@@ -66,16 +66,16 @@ export function AlbumView({ id, title, artist, current, playAll, playTrack, say,
       {credits.length > 0 && (
         <>
           <h2>{t("Crédits")}</h2>
-          <table className="tracks">
+          <table className="tracks credits">
             <thead><tr><th>#</th><th>{t("Titre")}</th><th>{t("Compositeur")}</th><th>{t("Producteur")}</th><th>ISRC</th></tr></thead>
             <tbody>
-              {credits.map((t, i) => (
-                <tr key={t.id} {...playingProps(i === playingCredit, "link")} onClick={() => playTrack(t)}>
-                  <td className="meta">{t.track_number ?? ""}</td>
-                  <td>{t.title}</td>
-                  <td>{t.composer ?? ""}</td>
-                  <td>{t.producer ?? ""}</td>
-                  <td className="meta">{t.isrc ?? ""}</td>
+              {credits.map((tr, i) => (
+                <tr key={tr.id} {...playingProps(i === playingCredit, "link")} onClick={() => playTrack(tr)}>
+                  <td className="meta">{tr.track_number ?? ""}</td>
+                  <td>{tr.title}</td>
+                  <td data-label={t("Compositeur")}>{tr.composer ?? ""}</td>
+                  <td data-label={t("Producteur")}>{tr.producer ?? ""}</td>
+                  <td className="meta" data-label="ISRC">{tr.isrc ?? ""}</td>
                 </tr>
               ))}
             </tbody>

@@ -17,6 +17,7 @@ body {
 }
 
 h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; margin: 20px 0 12px; display: flex; align-items: center; gap: 10px; }
+h1, h2, h3 { overflow-wrap: anywhere; } /* #1133: an unbroken album or section name never widens the page */
 h2 { font-size: 18px; font-weight: 700; margin: 26px 0 12px; }
 
 button { font-family: inherit; cursor: pointer; }

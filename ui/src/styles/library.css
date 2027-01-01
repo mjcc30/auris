@@ -24,9 +24,10 @@
 
 .btn.active { border-color: var(--accent-ink); color: var(--accent-ink); }
 .offline-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: 84px; z-index: 60; background: var(--surface-high); color: var(--text); border: 1px solid var(--accent); border-radius: 999px; padding: 6px 14px; font-size: 12px; }
-.stats-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+/* #1133: minmax(0, …) lets a column shrink under its longest title, which .stat-name then cuts. */
+.stats-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .stats-cols h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); margin: 0 0 6px; }
 .stat-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
 .stat-row:hover { background: var(--hover); }
 .stat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 760px) { .stats-cols { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .stats-cols { grid-template-columns: minmax(0, 1fr); } }

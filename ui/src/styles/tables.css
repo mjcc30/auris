@@ -36,6 +36,8 @@
 .tracks-box > .tracks { margin-top: 0; }
 .tracks .row-actions { width: 1px; white-space: nowrap; }
 .tracks .cell-title.long-word { overflow-wrap: anywhere; }
+/* #1133: a long address in a download error or file name breaks at every width. */
+.tracks.downloads td:not(.num) { overflow-wrap: anywhere; }
 @media (min-width: 641px) {
   .tracks .cell-title, .tracks .cell-text { max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tracks .cell-title { width: 40%; }
@@ -48,6 +50,17 @@
    that the title stays readable next to the actions. */
 @container (max-width: 900px) { .tracks .col-format { display: none; } }
 @container (max-width: 700px) { .tracks .col-album { display: none; } }
+/* #1133: six columns of downloads do not fit a phone or a tablet: its title,
+   then its progress, then its status and buttons. */
+@container (max-width: 900px) {
+  .tracks.downloads, .downloads > tbody { display: block; }
+  /* Hidden from the eye only: a screen reader still names the columns. */
+  .downloads > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
+  .downloads tr { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--row-hover); }
+  .tracks.downloads td { border-bottom: 0; }
+  .tracks.downloads td:first-child, .tracks.downloads td:nth-child(4) { flex: 1 1 100%; }
+  .tracks.downloads td:last-child { margin-left: auto; width: auto; }
+}
 
 .badge {
   display: inline-block;

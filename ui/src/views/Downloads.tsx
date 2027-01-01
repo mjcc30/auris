@@ -26,13 +26,13 @@ export function Downloads({ act }: { act: (fn: () => Promise<unknown>, ok?: stri
   }, []);
 
   return (
-    <div>
+    <div className="tracks-box">
       {jobs === null && <div className="empty">{t("Chargement…")}</div>}
       {jobs !== null && jobs.length === 0 && (
         <div className="empty">{t("Aucun téléchargement. Depuis le menu ⋮ d'un morceau en ligne, choisissez « Télécharger hors-ligne ».")}</div>
       )}
       {jobs !== null && jobs.length > 0 && (
-        <table className="tracks">
+        <table className="tracks downloads">
           <thead><tr><th>Titre</th><th className="hide-sm">Artiste</th><th className="hide-sm">Fichier</th><th>Progression</th><th>Statut</th><th></th></tr></thead>
           <tbody>
             {jobs.map((j) => (

@@ -10,6 +10,7 @@
   box-shadow: var(--shadow-modal);
   padding: 12px 18px;
   font-size: 14px;
+  overflow-wrap: anywhere; /* #1133: a long address breaks instead of leaving the screen */
   animation: toast-in var(--dur-med) var(--ease);
 }
 /* #904: a message and an error can show together; an empty region takes no room. */

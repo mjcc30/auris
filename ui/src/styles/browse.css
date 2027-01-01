@@ -47,6 +47,9 @@
   transition: background var(--dur-fast) var(--ease);
 }
 .browse-row:hover { background: var(--surface); }
+/* #1133: a long address is cut, and leaves the name and the button in the row. */
+.browse-row .name { min-width: 30%; }
+.browse-row .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .row-ico { color: var(--text-dim); display: inline-flex; }
 .browse-row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .browse-row .meta { color: var(--text-dim); font-size: 12px; white-space: nowrap; }
