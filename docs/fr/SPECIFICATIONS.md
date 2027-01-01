@@ -142,7 +142,7 @@ processus externe parlant JSON-RPC 2.0 sur stdio. Spec complète :
 ## 12. Qualité & conformité
 
 - **TDD** : tests avec le code, `cargo test` vert obligatoire (voir CONTRIBUTING.md).
-- **Couverture** : ≥ 60 % sur les crates non-UI (cargo-llvm-cov, rapport en CI).
+- **Couverture** : ≥ 80 % sur les crates non-UI (cargo-llvm-cov, rapport en CI).
 - **Commits conventionnels** vérifiés par cocogitto en CI.
 - **Accessibilité** : WCAG 2.1 AA (contrastes, focus clavier, aria).
 - **i18n** : fr + en (v1), fichiers de traduction dans `ui/src/i18n/`.

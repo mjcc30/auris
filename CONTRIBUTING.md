@@ -67,7 +67,7 @@ CI checks every commit in the PR with **cocogitto** (`cog check`). A non-complia
 ## 4. Quality & coverage
 
 - `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` must pass (CI).
-- **Coverage**: `cargo llvm-cov --lcov --output-path lcov.info`; minimum **60 %**
+- **Coverage**: `cargo llvm-cov --lcov --output-path lcov.info`; minimum **80 %**
   on non-UI crates, target 80 % on `auris-core`. CI publishes the report as an
   artifact, comments on the PR, and **fails the job below the threshold** (`--fail-under-lines`).
 - **Mutation testing** (refactor safety net, #258): `cargo mutants` runs in CI
