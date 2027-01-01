@@ -108,8 +108,8 @@ jobs:
       # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
       - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
       - run: cargo install cargo-llvm-cov --locked || true
-      - name: rapport de couverture (seuil 60 % de lignes, cf. CONTRIBUTING)
-        run: cargo llvm-cov --workspace --lcov --output-path lcov.info --fail-under-lines 60
+      - name: coverage report (80 % of lines minimum, see CONTRIBUTING)
+        run: cargo llvm-cov --workspace --lcov --output-path lcov.info --fail-under-lines 80
       - name: résumé
         run: cargo llvm-cov --workspace --summary-only
       - uses: actions/upload-artifact@v7
