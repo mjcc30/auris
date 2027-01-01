@@ -299,12 +299,14 @@ dependencies = [
  "auris-core",
  "crc32fast",
  "fs2",
+ "libc",
  "rusqlite",
  "serde",
  "serde_json",
  "sled",
  "thiserror 2.0.28",
  "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 

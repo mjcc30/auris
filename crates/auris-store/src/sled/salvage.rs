@@ -95,15 +95,16 @@ fn middle(low: Option<&[u8]>, high: Option<&[u8]>) -> Option<IVec> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
     use std::path::Path;
 
     use auris_core::Track;
 
     use super::*;
-    use crate::Store;
     use crate::contract::{Folder, Rng, setting};
-    use crate::files::retry;
+    use crate::files::{lock, retry};
     use crate::sled::SledStore;
+    use crate::{Kept, Store};
 
     const TRACKS: usize = 3000;
 
@@ -158,6 +159,45 @@ mod tests {
         }
         println!("{opened} opened, {around} with lost records");
         assert!(around > 0);
+    }
+
+    /// Reading from both ends stops at the first part that is lost.
+    #[test]
+    fn what_is_between_two_damages_is_read() {
+        let folder = Folder::new();
+        let store = SledStore::copy(&folder.0).unwrap();
+        let mut c = store.change().unwrap();
+        // over a quarter of a segment of sled: each page is in a file of its own
+        for n in 0..100 {
+            let key = format!("k{n:02} ");
+            c.set_bio(key.trim(), &key.repeat(35_000)).unwrap();
+        }
+        c.commit().unwrap();
+        drop(store);
+        // sled writes the snapshot of the log when it opens it
+        drop(retry(|| SledStore::copy(&folder.0)).unwrap());
+        let library = folder.0.join("library");
+        drop(retry(|| lock(&library.join("db"))).unwrap());
+        for file in std::fs::read_dir(library.join("blobs")).unwrap().flatten() {
+            let page = std::fs::read(file.path()).unwrap();
+            let page = String::from_utf8_lossy(&page);
+            if page.contains("k30 k30") || page.contains("k70 k70") {
+                std::fs::remove_file(file.path()).unwrap();
+            }
+        }
+        let store = retry(|| SledStore::copy(&folder.0)).unwrap();
+        let v = store.long_view().unwrap();
+        let mut read = BTreeSet::new();
+        v.each_kept(&mut |kept| {
+            if let Kept::Bio(key, _) = kept {
+                read.insert(key.to_string());
+            }
+        })
+        .unwrap();
+        let has = |key: &str| read.contains(key);
+        assert!(!has("k30") && !has("k70"), "{read:?}");
+        assert!(has("k00") && has("k50") && has("k99"), "{read:?}");
+        assert_eq!(v.damaged(), 1);
     }
 
     #[test]

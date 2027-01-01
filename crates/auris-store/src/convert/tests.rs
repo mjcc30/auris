@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -11,19 +12,29 @@ use crate::{DATA_DIRS, KeepPictures, OldPictures};
 const STOP: &str = "AURIS_CONVERT_STOP";
 const DIR: &str = "AURIS_CONVERT_DIR";
 
+thread_local! {
+    /// What happens once to the new library, before it is compared.
+    pub(super) static FILLED: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+}
+
 /// As a kill: nothing is closed, nothing is removed.
 pub(super) fn at(step: &str) {
     if std::env::var(STOP).is_ok_and(|stop| stop == step) {
         std::process::abort();
     }
+    if step == "filled"
+        && let Some(change) = FILLED.take()
+    {
+        change();
+    }
 }
 
-fn plenty() -> Option<u64> {
+pub(super) fn plenty() -> Option<u64> {
     Some(u64::MAX)
 }
 
 /// A start of Auris with the switch.
-fn start_with(
+pub(super) fn start_with(
     dir: &Path,
     settings: Settings,
     free: &dyn Fn() -> Option<u64>,
@@ -35,13 +46,13 @@ fn start_with(
 }
 
 /// Another one can have just let go of the folder.
-fn start(dir: &Path) -> Box<dyn Store> {
+pub(super) fn start(dir: &Path) -> Box<dyn Store> {
     let started = retry(|| start_with(dir, SETTINGS, &plenty));
     started.unwrap()
 }
 
 /// What the data folder has beside the folders of sled.
-fn new_files(dir: &Path) -> Vec<String> {
+pub(super) fn new_files(dir: &Path) -> Vec<String> {
     let names = std::fs::read_dir(dir).unwrap().flatten();
     let names = names.map(|e| e.file_name().into_string().unwrap());
     let mut names: Vec<_> = names.filter(|n| !DATA_DIRS.contains(&&n[..])).collect();
@@ -326,7 +337,7 @@ fn a_folder_that_cannot_be_synced_is_converted_all_the_same() {
     };
     // its files can be used, but it cannot be opened, except by root
     allow(0o300);
-    let store = start_with(&folder.0, SETTINGS, &plenty);
+    let store = retry(|| start_with(&folder.0, SETTINGS, &plenty));
     allow(0o700);
     let store = store.unwrap();
     check_healthy(&*store);

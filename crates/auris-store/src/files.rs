@@ -114,6 +114,7 @@ pub(crate) fn file_error(path: &Path, e: &std::io::Error) -> StoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contract::Folder;
 
     #[test]
     fn a_lock_that_another_has_is_not_a_disk_without_locks() {
@@ -136,5 +137,59 @@ mod tests {
         ));
         let other = error(ErrorKind::NotFound);
         assert!(matches!(other, StoreError::Io(m) if m.starts_with("library.lock: ")));
+    }
+
+    #[test]
+    fn only_a_file_that_is_not_there_counts_as_removed() {
+        let folder = Folder::new();
+        assert_eq!(remove(&folder.0.join("nothing")), Ok(()));
+        // no system takes this name, whoever asks
+        let refused = remove(&folder.0.join("a\0b"));
+        assert!(matches!(&refused, Err(StoreError::Io(_))), "{refused:?}");
+    }
+
+    /// Some network folders: Auris starts, and only warns.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_disk_without_locks_is_not_another_auris() {
+        let folder = Folder::new();
+        let path = folder.0.join(LOCK);
+        let without_locks = || {
+            refuse_locks();
+            lock(&path).map(|lock| lock.held)
+        };
+        let held = std::thread::scope(|s| s.spawn(without_locks).join().unwrap());
+        assert_eq!(held, Ok(false));
+    }
+
+    /// From now on the system answers this thread, and no other, as it does for a
+    /// disk without locks.
+    #[cfg(target_os = "linux")]
+    fn refuse_locks() {
+        use libc::{BPF_ABS, BPF_JEQ, BPF_JMP, BPF_K, BPF_LD, BPF_RET, BPF_W};
+        let step = |code: u32, jf, k| libc::sock_filter {
+            code: code as u16,
+            jt: 0,
+            jf,
+            k,
+        };
+        let refused = libc::SECCOMP_RET_ERRNO | libc::ENOLCK as u32;
+        // the number of the call comes first in what the filter reads
+        let mut steps = [
+            step(BPF_LD | BPF_W | BPF_ABS, 0, 0),
+            step(BPF_JMP | BPF_JEQ | BPF_K, 1, libc::SYS_flock as u32),
+            step(BPF_RET | BPF_K, 0, refused),
+            step(BPF_RET | BPF_K, 0, libc::SECCOMP_RET_ALLOW),
+        ];
+        let filter = libc::sock_fprog {
+            len: steps.len() as u16,
+            filter: steps.as_mut_ptr(),
+        };
+        // SAFETY: `filter` and `steps` outlive the call, which copies them
+        let done = unsafe {
+            libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0
+                && libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &filter) == 0
+        };
+        assert!(done, "{}", std::io::Error::last_os_error());
     }
 }
