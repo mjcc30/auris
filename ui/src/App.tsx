@@ -26,10 +26,11 @@ import { autoMixUris, queueRemaining, shouldAutoMix } from "./queue";
 import { FLOW_TICK_MS, shouldRefreshFlow } from "./flow";
 import { type NpTab, type View } from "./views/types";
 import { useDisplayHash, useSearchReturn } from "./useNavHistory";
+import { lazy } from "./lazyView";
 import { forgetPlace } from "./usePlace";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-// #177 : vues en chunks séparés (React.lazy) — le premier écran ne charge que
+// #177 : vues en chunks séparés (lazyView) — le premier écran ne charge que
 // l'app + la vue active ; les vues probables sont préfetchées pendant la lecture.
 const Browse = lazy(() => import("./views/Browse").then((m) => ({ default: m.Browse })));
 const Home = lazy(() => import("./views/Home").then((m) => ({ default: m.Home })));
@@ -569,7 +570,7 @@ export default function App() {
   }, [canPreload]);
 
   if (view === "display") {
-    return <Suspense fallback={null}><DisplayView state={state} act={act} onExit={() => setView("home")} /></Suspense>;
+    return <DisplayView state={state} act={act} onExit={() => setView("home")} />;
   }
 
   // Token d'accès configuré et pas de session (#97) : écran de connexion.
@@ -613,7 +614,6 @@ export default function App() {
             )}
           </div>
           <InstallLine />
-          <Suspense fallback={null}>
           {view === "home" && (
             <Home state={state} sources={sources} health={health} favs={favs} onToggleFav={toggleFav} playTrack={playTrack} playAll={playAll} openSource={openSource}
               openArtist={(a) => { setPendingArtist(a); setPendingAlbum(null); setView("library"); }}
@@ -646,7 +646,6 @@ export default function App() {
           {view === "plugins" && <PluginsView act={act} say={say} settings={settings} updateSettings={updateSettings} />}
           {view === "downloads" && <Downloads act={act} />}
           {view === "settings" && <SettingsView settings={settings} updateSettings={updateSettings} say={say} refresh={refresh} packs={packs} system={system} />}
-          </Suspense>
         </main>
         {npOpen && state?.current && (
           <NowPlayingPanel
@@ -668,15 +667,13 @@ export default function App() {
         )}
       </div>
       {dsdCarrier != null && dop && (
-        <Suspense fallback={null}>
-          <DopBanner carrier={dsdCarrier} dop={dop} deviceName={state?.audio_device ?? null} backend={state?.output_backend ?? null} say={say}
-            onChanged={() => api.dopStatus().then(setDop).catch(() => {})} />
-        </Suspense>
+        <DopBanner carrier={dsdCarrier} dop={dop} deviceName={state?.audio_device ?? null} backend={state?.output_backend ?? null} say={say}
+          onChanged={() => api.dopStatus().then(setDop).catch(() => {})} />
       )}
       <PlayerBar state={state} devices={devices} act={act} say={say} alarms={alarms} refreshDevices={refreshDevices} npOpen={npOpen} onToggleNp={() => setNpOpen((v) => !v)} onToggleDisplay={() => setView("display")} onOpenSignalPath={() => setSpOpen(true)} sources={sources} />
       {/* #428 : bottom tab bar façon Nova, visible sous 880px (CSS), la playerbar reste au-dessus. */}
       <TabBar view={view} setView={setView} />
-      {spOpen && <Suspense fallback={null}><SignalPathModal onClose={() => setSpOpen(false)} onOpenSettings={() => { setSpOpen(false); setView("settings"); }} /></Suspense>}
+      {spOpen && <SignalPathModal onClose={() => setSpOpen(false)} onOpenSettings={() => { setSpOpen(false); setView("settings"); }} />}
       {powerOpen && <PowerModal onClose={() => setPowerOpen(false)} say={say} />}
       {updateNotice && (
         <UpdateModal initialInfo={updateNotice} initialPhase="ready" auto
