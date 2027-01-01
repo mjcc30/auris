@@ -3,10 +3,15 @@
 
 mod error;
 mod port;
+mod sled;
 mod sqlite;
 
+pub use self::sled::{DATA_DIRS, FreeBytes, open_sled};
 pub use error::{Result, StoreError};
-pub use port::{Change, Digest, IndexRead, IndexWrite, Store, UserRead, UserWrite, View};
+pub use port::{
+    Change, Digest, IndexRead, IndexWrite, KeepPictures, OldPictures, Store, UserRead, UserWrite,
+    View,
+};
 pub use sqlite::open_sqlite;
 
 #[cfg(test)]

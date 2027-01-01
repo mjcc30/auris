@@ -302,8 +302,10 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sled",
  "thiserror 2.0.28",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

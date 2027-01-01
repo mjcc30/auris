@@ -23,8 +23,29 @@ pub trait Store: Send + Sync {
     fn long_view(&self) -> Result<Box<dyn View + '_>>;
     /// To write. Waits for the change in progress: read the files before.
     fn change(&self) -> Result<Box<dyn Change + '_>>;
-    /// `DiskFull` if the next changes would be refused: ask before a long work.
-    fn check_room(&self) -> Result<()>;
+    /// `DiskFull` if the next changes would be refused, or if the disk has less
+    /// than `bytes` free: ask before a long work.
+    fn check_room(&self, bytes: u64) -> Result<()>;
+    /// For a store that can hold pictures, as Auris did before #935.
+    fn old_pictures(&self) -> Option<&dyn OldPictures> {
+        None
+    }
+}
+
+/// What a move of old pictures calls with some of them, by track.
+pub type KeepPictures<'a> = &'a mut dyn FnMut(&[(String, Vec<u8>)]) -> Result<()>;
+
+/// Pictures of an Auris older than #935, on their way out of the store: the
+/// library keeps them in files, and `IndexRead::cover` names them.
+pub trait OldPictures: Send + Sync {
+    /// The picture of a track, if the store still has it. One that `cover` names
+    /// is more recent.
+    fn picture(&self, track_id: &str) -> Result<Option<Vec<u8>>>;
+    /// Gives some of those that wait to `keep`, a few at a time; `keep` may open a
+    /// change. `false` once none is left, and never again.
+    fn move_some(&self, keep: KeepPictures) -> Result<bool>;
+    /// Auris stops, and it is not a crash: a move that dies too often is given up.
+    fn stop(&self) -> Result<()>;
 }
 
 pub trait View: IndexRead + UserRead {
@@ -52,7 +73,9 @@ pub trait IndexRead {
 
     fn album(&self, id: &str) -> Result<Option<Album>>;
     fn album_by_key(&self, key: &str) -> Result<Option<Album>>;
-    /// Each with the key it was put under, in no particular order.
+    /// Each with the key it was put under, in no particular order. One that an
+    /// older Auris left without a key comes under its own id, so that the next
+    /// regrouping gives it a key, or removes it.
     fn albums(&self) -> Result<Vec<(String, Album)>>;
     /// How many albums have a key that starts with `prefix`.
     fn album_count(&self, prefix: &str) -> Result<usize>;
@@ -76,6 +99,12 @@ pub trait IndexRead {
     /// Tracks whose depth is still to be read again (#1089); `None` until
     /// `list_unread_depths`.
     fn unread_depths(&self) -> Result<Option<Vec<String>>>;
+
+    /// Ids of the records that a restore put in the index, and whose music no scan
+    /// has found yet (#1165).
+    fn restored(&self) -> Result<HashSet<String>>;
+    /// Ids of the sources whose last scan has not read every file (#1165).
+    fn unread_sources(&self) -> Result<HashSet<String>>;
 }
 
 pub trait IndexWrite {
@@ -88,11 +117,14 @@ pub trait IndexWrite {
     /// As `put_album`.
     fn put_artist(&mut self, key: &str, artist: &Artist) -> Result<()>;
     fn remove_artist(&mut self, id: &str) -> Result<()>;
+    /// `None`: the track has no picture, not even one in `OldPictures`.
     fn set_cover(&mut self, track_id: &str, picture: Option<&Digest>) -> Result<()>;
     fn set_bio(&mut self, artist_key: &str, text: &str) -> Result<()>;
     fn set_loudness(&mut self, track_id: &str, lufs: f64) -> Result<()>;
     fn list_unread_depths(&mut self, track_ids: &[String]) -> Result<()>;
     fn remove_unread_depth(&mut self, track_id: &str) -> Result<()>;
+    fn set_restored(&mut self, id: &str, on: bool) -> Result<()>;
+    fn set_unread_source(&mut self, source_id: &str, on: bool) -> Result<()>;
 }
 
 /// Damaged records: as `IndexRead`.

@@ -41,6 +41,8 @@ fn fill(store: &dyn Store) {
         c.add_play(&play, 500).unwrap();
         c.set_favorite(FavKind::Track, &t.id, n % 3 == 0).unwrap();
         c.set_rating(&t.id, (n % 6) as u8).unwrap();
+        c.set_restored(&t.id, n % 4 == 0).unwrap();
+        c.set_unread_source(&t.id, n % 40 == 0).unwrap();
     }
     c.list_unread_depths(&["id-0001".into(), "id-0002".into()])
         .unwrap();
@@ -62,6 +64,8 @@ fn lists(v: &dyn View) -> Result<BTreeMap<String, Vec<String>>> {
     all.insert("artists".into(), items(json(&v.artists()?)));
     all.insert("covers".into(), items(json(&v.covers()?)));
     all.insert("depths".into(), items(json(&v.unread_depths()?)));
+    all.insert("restored".into(), items(json(&v.restored()?)));
+    all.insert("unread sources".into(), items(json(&v.unread_sources()?)));
     let (favorites, pins) = (v.favorites()?, v.pins()?);
     all.insert("favorite tracks".into(), favorites.tracks);
     all.insert("favorite albums".into(), favorites.albums);

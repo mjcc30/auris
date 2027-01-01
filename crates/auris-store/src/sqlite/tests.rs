@@ -94,7 +94,7 @@ fn full_disk_for_real() {
     };
     println!("change {n} refused: {refused:?}");
     assert!(matches!(refused, StoreError::DiskFull(_)));
-    assert!(matches!(store.check_room(), Err(StoreError::DiskFull(_))));
+    assert!(matches!(store.check_room(0), Err(StoreError::DiskFull(_))));
     drop(store);
     // nothing left, not one byte
     let mut rest = File::create(folder.0.join("rest")).unwrap();
@@ -367,13 +367,13 @@ fn a_damaged_record_is_told_then_written_again() {
 #[test]
 fn a_nearly_full_disk_is_said_before_a_long_work() {
     let folder = Folder::new();
-    assert_eq!(open_sqlite(&folder.0).unwrap().check_room(), Ok(()));
+    assert_eq!(open_sqlite(&folder.0).unwrap().check_room(0), Ok(()));
     let more_than_any_disk = Settings {
         min_free_bytes: 9_000_000_000_000_000_000,
         ..SETTINGS
     };
     let store = open_with(more_than_any_disk)(&folder.0).unwrap();
-    let refused = store.check_room();
+    let refused = store.check_room(0);
     let wanted = "MB free, 9000000000000 MB needed";
     assert!(matches!(&refused, Err(StoreError::DiskFull(m)) if m.contains(wanted)));
 }

@@ -121,17 +121,18 @@ impl Store for SqliteStore {
         )?))
     }
 
-    fn check_room(&self) -> Result<()> {
+    fn check_room(&self, bytes: u64) -> Result<()> {
+        let needed = bytes.max(self.min_free_bytes);
         // unknown: the changes will tell
         let free = fs2::available_space(&self.dir).unwrap_or(u64::MAX);
-        if free >= self.min_free_bytes {
+        if free >= needed {
             return Ok(());
         }
         Err(StoreError::DiskFull(format!(
             "Disk almost full: {} MB free, {} MB needed to change the library. \
              Free some space and try again.",
             free / 1_000_000,
-            self.min_free_bytes / 1_000_000
+            needed / 1_000_000
         )))
     }
 }

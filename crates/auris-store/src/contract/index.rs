@@ -142,3 +142,27 @@ pub(super) fn kept_about_a_track(store: &dyn Store) {
     let left = store.view().unwrap().unread_depths().unwrap();
     assert_eq!(left, Some(vec![]), "listed, and all read");
 }
+
+/// Each apart from the other, and from the tracks: an id can be that of an album.
+pub(super) fn marks_of_a_restore(store: &dyn Store) {
+    let ids = |ids: &[&str]| ids.iter().map(ToString::to_string).collect::<HashSet<_>>();
+    let mut c = store.change().unwrap();
+    for id in ["t1", "a1", "b1"] {
+        c.set_restored(id, true).unwrap();
+    }
+    c.set_restored("t1", true).unwrap();
+    c.set_unread_source("nas", true).unwrap();
+    c.set_unread_source("usb", true).unwrap();
+    c.set_restored("not there", false).unwrap();
+    assert_eq!(c.restored().unwrap(), ids(&["t1", "a1", "b1"]));
+    c.commit().unwrap();
+
+    let mut c = store.change().unwrap();
+    c.set_restored("a1", false).unwrap();
+    c.set_unread_source("nas", false).unwrap();
+    c.commit().unwrap();
+    let v = store.view().unwrap();
+    assert_eq!(v.restored().unwrap(), ids(&["t1", "b1"]));
+    assert_eq!(v.unread_sources().unwrap(), ids(&["usb"]));
+    assert_eq!(v.track_count().unwrap(), 0);
+}

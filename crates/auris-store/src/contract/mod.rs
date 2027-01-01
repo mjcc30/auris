@@ -29,10 +29,12 @@ pub(crate) type Open<'a> = &'a dyn Fn(&Path) -> Result<Box<dyn Store>>;
 type Case = (&'static str, fn(&dyn Store));
 
 pub(crate) fn suite(open: Open) {
-    let cases: [Case; 13] = [
+    let cases: [Case; 15] = [
         ("tracks", index::tracks),
         ("albums and artists", index::albums_and_artists),
         ("kept about a track", index::kept_about_a_track),
+        ("marks of a restore", index::marks_of_a_restore),
+        ("room", full::room),
         ("favorites and pins", user::favorites_and_pins),
         ("history and skips", user::history_and_skips),
         ("records of the user", user::records),
