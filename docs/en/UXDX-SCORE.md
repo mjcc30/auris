@@ -69,8 +69,16 @@ marker file (`.uxdx-regression`):
 ```
 python3 tools/uxdx_score.py --artifacts ui/uxdx-artifacts --dist ui/dist \
     --views-dir ui/src/views --specs-dir ui/e2e \
-    --baseline tools/uxdx-baseline.json --report uxdx-report.md
+    --baseline tools/uxdx-baseline.json --report uxdx-report.md \
+    --history tools/uxdx-history.jsonl --ratchet-history
 ```
+
+The deterministic inputs are also compared with the last score of `main`, read
+from the `uxdx-history` branch (#1205), on pull requests as on `main`: a fall
+is red before the merge, and the PR comment names the input, the commit of
+`main` and both figures. If that branch cannot be fetched, a pull request is
+only compared with the baseline. `--write` does not lift this comparison: a
+fall that is wanted stays red until the history is corrected by hand.
 
 Refresh the baseline after an accepted change (same pattern as
 `tools/mutants-ratchet.py`):
@@ -90,11 +98,12 @@ The scorer itself is stdlib Python with unit tests:
 
 ## Coverage ratchet (parallel)
 
-`ui/vite.config.ts` `coverage.thresholds` are a coarse floor, raised
-progressively from the initial 3/3/2/3% (measured reality: ~10.3% statements)
-— the precise per-input ratchet lives in `uxdx-baseline.json`.
+`ui/vite.config.ts` `coverage.thresholds` are a coarse floor: 35/35/25/35%
+(statements/branches/functions/lines), a little under the 37.0/41.1/27.3/40.2%
+measured when it was set (#1203) — the precise per-input ratchet is the one
+above.
 
-## Current baseline
+## Initial baseline
 
 Seeded on 2026-12-11: **global 74.14** (UX 97.0, UI 50.0 — `visual-diff`
 missing until #478, DX 67.8 — coverage 9.6%, 8/13 views with an e2e spec).

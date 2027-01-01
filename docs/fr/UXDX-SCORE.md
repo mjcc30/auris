@@ -70,8 +70,16 @@ fichier marqueur (`.uxdx-regression`) :
 ```
 python3 tools/uxdx_score.py --artifacts ui/uxdx-artifacts --dist ui/dist \
     --views-dir ui/src/views --specs-dir ui/e2e \
-    --baseline tools/uxdx-baseline.json --report uxdx-report.md
+    --baseline tools/uxdx-baseline.json --report uxdx-report.md \
+    --history tools/uxdx-history.jsonl --ratchet-history
 ```
+
+Les entrées déterministes sont aussi comparées au dernier score de `main`, lu
+sur la branche `uxdx-history` (#1205), sur les PR comme sur `main` : une baisse
+est rouge avant la fusion, et le commentaire de PR nomme l'entrée, le commit de
+`main` et les deux chiffres. Si cette branche ne peut pas être récupérée, une PR
+n'est comparée qu'à la baseline. `--write` ne lève pas cette comparaison : une
+baisse voulue reste rouge tant que l'historique n'est pas corrigé à la main.
 
 Régénérer la baseline après un changement accepté (même pattern que
 `tools/mutants-ratchet.py`) :
@@ -91,9 +99,10 @@ Le scorer est en Python stdlib avec tests unitaires :
 
 ## Ratchet de couverture (en parallèle)
 
-Les `coverage.thresholds` de `ui/vite.config.ts` sont un plancher grossier,
-remonté progressivement depuis 3/3/2/3 % (réalité mesurée : ~10,3 % de
-statements) — le ratchet fin par entrée vit dans `uxdx-baseline.json`.
+Les `coverage.thresholds` de `ui/vite.config.ts` sont un plancher grossier :
+35/35/25/35 % (statements/branches/functions/lines), un peu sous les
+37,0/41,1/27,3/40,2 % mesurés quand il a été posé (#1203) — le ratchet fin par
+entrée est celui décrit plus haut.
 
 ## Baseline initiale
 
