@@ -239,7 +239,7 @@ Mandatory for every change. Baseline and targets: `AUDIT_REPORT.md`,
 ## Architecture in one page
 
 Cargo workspace: `auris-core` (models + settings), `auris-sources` (NAS, radios,
-cloud), `auris-store` (storage port; sled adapter in use, SQLite one not yet),
+cloud), `auris-store` (storage port; sled adapter in use, SQLite one off by default),
 `auris-library` (index/search), `auris-player` (symphonia/ffmpeg decoding,
 DSD→DoP, engine + crossfade mixer, DSP eq/karaoke/automix), `auris-web` (REST API +
 WebSocket, embedded UI), `auris-updater` (self-update). React/TS UI in `ui/src`

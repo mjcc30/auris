@@ -227,6 +227,7 @@ real DAC (names come from this command).
 | `AURIS_TOKEN` | `--token` (control commands) | `access_token` in `config.toml` |
 | `AURIS_YTDLP` | — | path of the `yt-dlp` binary used by the YouTube source |
 | `AURIS_ARCHIVE_API` | — | archive.org API base of the Internet Archive source (local mock in tests) |
+| `AURIS_LIBRARY_STORE` | — | for tests, temporary: `sqlite` converts the library to SQLite at the next start and keeps the old folder. Not set: nothing changes |
 
 The same variables are read under systemd / Docker / Yunohost, e.g.
 `Environment="AURIS_PORT=3000"` in the unit file.

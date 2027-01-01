@@ -35,7 +35,7 @@ crates/auris        CLI (clap) + wiring (config, startup, clean shutdown)
 crates/auris-core   models, errors, events
 crates/auris-sources  backends: local, SMB2/3, HTTP(S) range, UPnP/DLNA
 crates/auris-player   decoding + playback engine + audio output (cpal)
-crates/auris-store    storage port: sled adapter (in use), SQLite adapter (not yet)
+crates/auris-store    storage port: sled adapter (in use), SQLite adapter (off by default)
 crates/auris-library  embedded index (through auris-store), scan, search
 crates/auris-web      REST API v1 + WebSocket + embedded UI
 crates/auris-updater  GitHub self-update
@@ -139,6 +139,12 @@ external process speaking JSON-RPC 2.0 over stdio. Full spec:
 <data_dir>/            (default: ~/.local/share/auris, /var/lib/auris as a service)
 ├── config.toml        sources, DAC, volume, preferences (600 permissions)
 ├── library/           sled database
+├── library-covers/    pictures of the library, one file each
+├── library.sqlite     SQLite database, only with AURIS_LIBRARY_STORE=sqlite
+│                      (off by default, see ADR-0004); while Auris runs, also
+│                      library.sqlite-wal and library.sqlite-shm
+├── library.lock       keeps a second Auris away from library.sqlite
+├── library-convert/   only during the conversion from sled
 ├── plugins/           installed plugins
 └── cache/             covers, artwork
 ```

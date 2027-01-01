@@ -33,6 +33,29 @@ write-ahead log synced at each commit, one connection that writes and two that
 read, a checksum on each row, a full check at the opening, and a lock file against
 a second Auris.
 
+### The conversion
+
+It is off: only `AURIS_LIBRARY_STORE=sqlite` turns it on, until SQLite is the
+default. It runs at the start that finds a `sled` library and no `library.sqlite`.
+
+- **The old folder never changes.** `sled` writes in its folder as soon as it opens
+  it, so a copy is read. The old folder is locked until the end, and kept.
+- **All or nothing.** Everything is made in `library-convert`, the user data first,
+  then read back and compared. The last step renames a complete, synced file. After a
+  stop at any moment, the next start begins again.
+- **No room, or any error**: Auris says so in the log, goes on with `sled`, and tries
+  again at the next start. It needs three times the size of the old folder, plus
+  64 MB.
+- **Several records of one address** become the one its address leads to. All that the
+  user data names follows it.
+- **A damaged record** keeps its id, its address and its place in the favorites and
+  playlists: the next scan or play repairs it. The log says what could not be read,
+  but not when the very end of the file is damaged: `sled` takes it for a write that
+  was interrupted, and drops it in silence, with or without the conversion.
+- **Once converted**, the old folder is not read again. If an older Auris used it
+  since, a warning says so. A `library.sqlite` that is damaged stops the start, as a
+  damaged `sled` folder does: neither an empty library nor the old one in silence.
+
 ## Consequences
 
 - + a database can be replaced without touching the library

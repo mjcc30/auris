@@ -37,6 +37,34 @@ conversion de ses données. Celui qui le remplace est SQLite, un seul fichier
 deux qui lisent, une somme de contrôle par ligne, une vérification complète à
 l'ouverture, et un fichier verrou contre un second Auris.
 
+### La conversion
+
+Elle est désactivée : seule `AURIS_LIBRARY_STORE=sqlite` l'active, jusqu'à ce que
+SQLite soit la valeur par défaut. Elle a lieu au démarrage qui trouve une
+bibliothèque `sled` et pas de `library.sqlite`.
+
+- **L'ancien dossier ne change jamais.** `sled` écrit dans son dossier dès qu'il
+  l'ouvre : c'est une copie qui est lue. L'ancien dossier est verrouillé jusqu'à la
+  fin, et conservé.
+- **Tout ou rien.** Tout est fait dans `library-convert`, les données de
+  l'utilisateur d'abord, puis relu et comparé. La dernière étape renomme un fichier
+  complet et synchronisé. Après un arrêt à n'importe quel moment, le démarrage
+  suivant recommence.
+- **Pas assez de place, ou une erreur** : Auris le dit dans le journal, continue avec
+  `sled` et réessaie au démarrage suivant. Il faut trois fois la taille de l'ancien
+  dossier, plus 64 Mo.
+- **Plusieurs enregistrements d'une même adresse** deviennent celui auquel l'adresse
+  mène. Tout ce que nomment les données de l'utilisateur le suit.
+- **Un enregistrement endommagé** garde son identifiant, son adresse et sa place dans
+  les favoris et les playlists : l'analyse ou la lecture suivante le répare. Le
+  journal dit ce qui n'a pas pu être lu, sauf quand c'est la toute fin du fichier qui
+  est endommagée : `sled` la prend pour une écriture interrompue et l'abandonne sans
+  rien dire, avec ou sans la conversion.
+- **Une fois convertie**, la bibliothèque ne relit plus l'ancien dossier. Si un Auris
+  plus ancien l'a utilisé depuis, un avertissement le dit. Un `library.sqlite`
+  endommagé arrête le démarrage, comme un dossier `sled` endommagé : ni bibliothèque
+  vide, ni retour silencieux à l'ancienne.
+
 ## Conséquences
 
 - + une base se remplace sans toucher à la bibliothèque
