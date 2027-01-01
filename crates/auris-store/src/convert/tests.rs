@@ -4,6 +4,7 @@ use std::process::{Command, Stdio};
 use super::fixture::*;
 use super::*;
 use crate::contract::Folder;
+use crate::sqlite::refusing;
 use crate::{DATA_DIRS, KeepPictures, OldPictures};
 
 /// Step where the child process stops, and its data folder.
@@ -27,7 +28,10 @@ fn start_with(
     settings: Settings,
     free: &dyn Fn() -> Option<u64>,
 ) -> Result<Box<dyn Store>> {
-    open_with(dir, settings, free, &mut |picture| Ok(digest(picture)))
+    let lock = lock_folder(dir)?;
+    open_with(dir, lock, settings, free, &mut |picture| {
+        Ok(digest(picture))
+    })
 }
 
 /// Another one can have just let go of the folder.
@@ -204,10 +208,20 @@ fn a_picture_that_cannot_be_kept_leaves_the_old_library() {
     put(&db, "covers", "t1", &[1; 50_000]);
     db.flush().unwrap();
     drop(db);
-    let full = |_: &[u8]| Err(StoreError::DiskFull("full".into()));
-    let store = open_with(&folder.0, SETTINGS, &plenty, &mut { full }).unwrap();
-    assert!(store.old_pictures().is_some());
-    assert!(!folder.0.join(SQLITE).exists() && !folder.0.join(WORK_DIR).exists());
+    for why in [
+        StoreError::DiskFull("full".into()),
+        // not another Auris: a disk can refuse the locks of SQLite
+        StoreError::Busy("database is locked".into()),
+    ] {
+        let mut keep = |_: &[u8]| Err(why.clone());
+        let store = retry(|| {
+            let lock = lock_folder(&folder.0)?;
+            open_with(&folder.0, lock, SETTINGS, &plenty, &mut keep)
+        });
+        let store = store.unwrap();
+        assert!(store.old_pictures().is_some(), "{why}: not sled");
+        assert_eq!(new_files(&folder.0), ["library.lock"], "{why}");
+    }
 }
 
 /// An index older than #935 whose pictures cannot move.
@@ -235,6 +249,88 @@ fn pictures_without_room_to_move_stop_the_conversion() {
     let full = StoreError::DiskFull("full".into());
     assert_eq!(moved(full.clone()), Err(full));
     assert!(moved(StoreError::Damaged("bad".into())).unwrap().is_empty());
+}
+
+/// An SMB share: SQLite goes without its locks, `library.lock` is enough.
+#[test]
+fn a_disk_that_refuses_the_locks_of_sqlite_is_converted() {
+    let folder = Folder::new();
+    let share = Folder(refusing::folder(&folder.0));
+    healthy(&share.0);
+    let before = old_files(&share);
+    let store = start(&share.0);
+    check_healthy(&*store);
+    assert!(store.old_pictures().is_none(), "still sled");
+    let second = start_with(&share.0, SETTINGS, &plenty).err();
+    assert!(matches!(&second, Some(StoreError::Busy(_))), "{second:?}");
+    rate(&*store);
+    drop(store);
+    check_rated(&*start(&share.0));
+    assert!(old_files(&share) == before, "the old folder has changed");
+}
+
+fn rate(store: &dyn Store) {
+    let mut c = store.change().unwrap();
+    c.set_rating("since", 4).unwrap();
+    c.commit().unwrap();
+}
+
+fn check_rated(store: &dyn Store) {
+    assert_eq!(store.view().unwrap().ratings().unwrap()["since"], 4);
+}
+
+/// With an old library or not. What is done meanwhile is converted later.
+#[test]
+fn where_sqlite_cannot_be_used_auris_stays_on_sled() {
+    let small = Settings {
+        max_pages: 20,
+        ..SETTINGS
+    };
+    for (has_old, held, settings) in [
+        (true, false, SETTINGS),
+        (false, false, SETTINGS),
+        (false, true, small),
+    ] {
+        let folder = Folder::new();
+        if has_old {
+            healthy(&folder.0);
+        }
+        let store = retry(|| {
+            let mut lock = lock_folder(&folder.0)?;
+            lock.held = held;
+            let mut keep = |picture: &[u8]| Ok(digest(picture));
+            open_with(&folder.0, lock, settings, &plenty, &mut keep)
+        });
+        let store = store.unwrap();
+        assert!(store.old_pictures().is_some(), "not sled");
+        assert_eq!(new_files(&folder.0), ["library.lock"]);
+        rate(&*store);
+        drop(store);
+        let store = start(&folder.0);
+        assert!(store.old_pictures().is_none(), "still sled");
+        check_rated(&*store);
+    }
+}
+
+/// Once it has its name, the new library is the one the next start opens: what
+/// is done on sled until then would be lost.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_synced_is_converted_all_the_same() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new();
+    healthy(&folder.0);
+    let allow = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(&folder.0, mode).unwrap();
+    };
+    // its files can be used, but it cannot be opened, except by root
+    allow(0o300);
+    let store = start_with(&folder.0, SETTINGS, &plenty);
+    allow(0o700);
+    let store = store.unwrap();
+    check_healthy(&*store);
+    assert!(store.old_pictures().is_none(), "still sled");
 }
 
 /// Where sled stops, Auris goes on as it did before; else the folder stays as it
@@ -280,6 +376,8 @@ fn a_damaged_folder_gives_what_can_be_read() {
             let found = v.track_count().unwrap();
             println!("{what}: {found} tracks, {} lost", v.lost().unwrap().len());
             assert!(found >= least, "{what}: {found} tracks");
+            drop(v);
+            drop(store);
             assert!(old_files(&folder) == before, "{what}: the old folder");
         }
     }

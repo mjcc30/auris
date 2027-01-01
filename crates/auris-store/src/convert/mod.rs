@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use auris_core::contain;
 
-use crate::files::{self, SQLITE, SQLITE_LOG, WORK_DIR, file_error, retry};
+use crate::files::{self, Lock, SQLITE, SQLITE_LOG, WORK_DIR, file_error, retry};
 use crate::sled::{SledStore, available_bytes, room};
 use crate::sqlite::{SETTINGS, Settings, SqliteStore, lock_folder};
 use crate::{Digest, Result, Store, StoreError, open_sled};
@@ -30,42 +30,43 @@ const MORE_BYTES: u64 = 64_000_000;
 /// Opens the library of `data_dir` on SQLite, converted first if it is still on
 /// sled. If that fails, it goes on with sled, and the next start tries again.
 pub fn open_library(data_dir: &Path, keep: KeepPicture) -> Result<Box<dyn Store>> {
-    open_with(data_dir, SETTINGS, &|| available_bytes(data_dir), keep)
+    let (lock, free) = (lock_folder(data_dir)?, || available_bytes(data_dir));
+    open_with(data_dir, lock, SETTINGS, &free, keep)
 }
 
 fn open_with(
     dir: &Path,
+    lock: Lock,
     settings: Settings,
     free: &dyn Fn() -> Option<u64>,
     keep: KeepPicture,
 ) -> Result<Box<dyn Store>> {
-    let lock = lock_folder(dir)?;
     let work = dir.join(WORK_DIR);
-    let known = dir.join(SQLITE).exists();
-    if known {
+    // an older Auris must not change what is copied
+    let old = match Old::open(dir) {
+        Err(e @ StoreError::Busy(_)) => return Err(e),
+        old => old,
+    };
+    if dir.join(SQLITE).exists() {
         // stopped after the rename
         if let Err(e) = retry(|| files::remove(&work)) {
             tracing::warn!("library: a copy made for the conversion is still there: {e}");
         }
-    } else if old::exists(dir) {
+    } else {
         // sled can panic on a damaged file
-        let converted = contain(|| convert(dir, settings, free, keep));
-        let converted = converted.unwrap_or_else(|e| Err(StoreError::Damaged(e.to_string())));
-        if let Err(e) = converted {
+        let made = contain(|| make(dir, lock.held, &old, settings, free, keep));
+        let made = made.unwrap_or_else(|e| Err(StoreError::Damaged(e.to_string())));
+        if let Err(e) = made {
             let _ = retry(|| files::remove(&work));
-            if matches!(e, StoreError::Busy(_)) {
-                return Err(e);
-            }
             tracing::error!(
-                "library: NOT converted to SQLite, Auris goes on with the old library, which has \
-                 not changed. Next try at the next start. Cause: {e}"
+                "library: NOT converted to SQLite, Auris goes on with sled, where nothing has \
+                 changed. Next try at the next start. Cause: {e}"
             );
-            drop(lock);
+            drop((lock, old));
             return open_sled(dir, None);
         }
-    } else if std::fs::read_dir(dir.join("library")).is_ok_and(|mut files| files.next().is_some()) {
-        tracing::warn!("library: the old folder has no file `db`, the library starts empty");
     }
+    drop(old);
     let store = SqliteStore::open_locked(dir, settings, lock)?;
     // only for a message: the start goes on without it
     let now = old::mark(dir).unwrap_or_default();
@@ -79,23 +80,47 @@ fn open_with(
 }
 
 /// Makes `SQLITE` in `dir`, complete, or nothing.
+fn make(
+    dir: &Path,
+    locked: bool,
+    old: &Result<Old>,
+    settings: Settings,
+    free: &dyn Fn() -> Option<u64>,
+    keep: KeepPicture,
+) -> Result<()> {
+    if !locked {
+        let why = "its disk has no file locks, and SQLite needs them";
+        return Err(StoreError::Io(format!("{}: {why}", dir.display())));
+    }
+    let old = old.as_ref().map_err(Clone::clone)?;
+    let work = dir.join(WORK_DIR);
+    retry(|| files::remove(&work))?;
+    if old::exists(dir) {
+        return convert(dir, old, settings, free, keep);
+    }
+    if std::fs::read_dir(dir.join("library")).is_ok_and(|mut files| files.next().is_some()) {
+        tracing::warn!("library: the old folder has no file `db`, the library starts empty");
+    }
+    let new = work.join("new");
+    SqliteStore::open(&new, settings)?.close()?;
+    place(&new, dir)
+}
+
 fn convert(
     dir: &Path,
+    old: &Old,
     settings: Settings,
     free: &dyn Fn() -> Option<u64>,
     keep: KeepPicture,
 ) -> Result<()> {
     let started = Instant::now();
     let work = dir.join(WORK_DIR);
-    retry(|| files::remove(&work))?;
-    // until the end: an older Auris must not change what is copied
-    let old = Old::open(dir)?;
     let mark = old::mark(dir)?.unwrap_or_default();
     // the copy, the new library, and the pictures sled may still have
     room(free(), 3 * old.size() + MORE_BYTES)?;
     tracing::info!("library: conversion to SQLite, once. The old library stays as it is");
     at("start");
-    let from = open_copy(&old, &work)?;
+    let from = open_copy(old, &work)?;
     at("copied");
 
     let new = work.join("new");
@@ -110,7 +135,14 @@ fn convert(
     wanted.check(&to)?;
     to.close()?;
     at("checked");
+    place(&new, dir)?;
+    let took = started.elapsed().as_secs_f64();
+    tracing::info!("library: converted to SQLite in {took:.1} s: {wanted}");
+    Ok(())
+}
 
+/// Gives the library of the folder `new`, complete and closed, its name in `dir`.
+fn place(new: &Path, dir: &Path) -> Result<()> {
     let (made, file) = (new.join(SQLITE), dir.join(SQLITE));
     let synced = File::options().write(true).open(&made);
     let synced = synced.and_then(|file| file.sync_all());
@@ -120,17 +152,16 @@ fn convert(
         files::remove(&dir.join(name))?;
     }
     retry(|| std::fs::rename(&made, &file)).map_err(|e| file_error(&file, &e))?;
+    // From here on the next start opens this file. An error would send Auris to
+    // sled, and what is done there would be lost.
     #[cfg(unix)]
-    File::open(dir)
-        .and_then(|dir| dir.sync_all())
-        .map_err(|e| file_error(dir, &e))?;
+    if let Err(e) = File::open(dir).and_then(|dir| dir.sync_all()) {
+        tracing::warn!("library: {} not synced: {e}", dir.display());
+    }
     at("renamed");
-    // the library is there: what is left is for the next start
-    if let Err(e) = retry(|| files::remove(&work)) {
+    if let Err(e) = retry(|| files::remove(&dir.join(WORK_DIR))) {
         tracing::warn!("library: the copy made for the conversion is still there: {e}");
     }
-    let took = started.elapsed().as_secs_f64();
-    tracing::info!("library: converted to SQLite in {took:.1} s: {wanted}");
     Ok(())
 }
 
