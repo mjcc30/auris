@@ -8,7 +8,8 @@ produisent le même binaire `auris` à partir du même `Cargo.lock` épinglé.
 
 | Outil | Pourquoi | Version |
 |---|---|---|
-| Rust (via rustup) | compilation du workspace Cargo | 1.100.1 épinglé (`rust-toolchain.toml`), MSRV >= 1.88 (`rust-version`), édition 2024 |
+| Rust (via rustup) | compilation du workspace Cargo | 1.100.1 épinglé (`rust-toolchain.toml`), MSRV >= 1.89 (`rust-version`), édition 2024 |
+| Compilateur C (gcc, clang ou MSVC) | `ring` et le SQLite inclus ; pour une compilation croisée, celui de la cible | — |
 | Node.js + npm | build de l'UI (`ui/`) | LTS récent |
 | Python 3 | outils du dépôt (`tools/*.py`, audit i18n) | ≥ 3.10 |
 | ALSA dev (`libasound2-dev`), OpenSSL dev, pkg-config | dépendances natives Linux | — |

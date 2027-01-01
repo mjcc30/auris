@@ -11,17 +11,21 @@ cases:
         - {id: 'crate:auris-sources', kind: crate, label: auris-sources, data: {internal: true}}
         - {id: 'crate:auris-player', kind: crate, label: auris-player, data: {internal: true}}
         - {id: 'crate:auris-web', kind: crate, label: auris-web, data: {internal: true}}
+        - {id: 'crate:auris-store', kind: crate, label: auris-store, data: {internal: true}}
         - {id: 'external:serde', kind: external, label: serde, data: {internal: false}}
+        - {id: 'external:rusqlite', kind: external-crate, label: rusqlite, data: {internal: false}}
       relationships:
         - {id: 'depends-on:auris-core->serde', kind: depends-on, from: 'crate:auris-core', to: 'external:serde'}
         - {id: 'depends-on:auris-sources->auris-core', kind: depends-on, from: 'crate:auris-sources', to: 'crate:auris-core'}
         - {id: 'depends-on:auris-player->auris-sources', kind: depends-on, from: 'crate:auris-player', to: 'crate:auris-sources'}
         - {id: 'depends-on:auris-web->auris-player', kind: depends-on, from: 'crate:auris-web', to: 'crate:auris-player'}
         - {id: 'depends-on:auris->auris-web', kind: depends-on, from: 'crate:auris', to: 'crate:auris-web'}
+        - {id: 'depends-on:auris-store->rusqlite', kind: depends-on, from: 'crate:auris-store', to: 'external:rusqlite'}
         - {id: 'dev-depends-on:auris-core->auris-sources', kind: dev-depends-on, from: 'crate:auris-core', to: 'crate:auris-sources'}
     expect:
       core-depends-on-no-workspace-crate: {outcome: pass}
       only-the-binary-depends-on-web: {outcome: pass}
+      only-the-store-knows-the-database: {outcome: pass}
       no-dependency-cycles: {outcome: pass}
 
   - name: auris-core depending on another workspace crate is reported
@@ -60,6 +64,24 @@ cases:
         violations:
           - {from: 'crate:auris-library', to: 'crate:auris-web'}
           - {from: 'crate:auris-player', to: 'crate:auris-web'}
+
+  - name: a database engine outside auris-store is reported
+    rules: [only-the-store-knows-the-database]
+    extraction:
+      protocolVersion: 0
+      schema: graph/v0
+      entities:
+        - {id: 'crate:auris-store', kind: crate, label: auris-store, data: {internal: true}}
+        - {id: 'crate:auris-web', kind: crate, label: auris-web, data: {internal: true}}
+        - {id: 'external:rusqlite', kind: external-crate, label: rusqlite, data: {internal: false}}
+      relationships:
+        - {id: 'depends-on:auris-store->rusqlite', kind: depends-on, from: 'crate:auris-store', to: 'external:rusqlite'}
+        - {id: 'depends-on:auris-web->rusqlite', kind: depends-on, from: 'crate:auris-web', to: 'external:rusqlite'}
+    expect:
+      only-the-store-knows-the-database:
+        outcome: violation
+        violations:
+          - {from: 'crate:auris-web', to: 'external:rusqlite'}
 
   - name: two crates depending on each other are reported
     rules: [no-dependency-cycles]

@@ -17,9 +17,9 @@ qui lit la musique d'un NAS et la délivre bit-perfect à un DAC (PCM jusqu'à
 | macOS | `aarch64-apple-darwin` | macOS 13 Ventura | macos-latest |
 | Windows x86_64 | `x86_64-pc-windows-msvc` | Windows 10 1809+ | windows-latest |
 
-Contrainte de build : **100 % Rust, aucune dépendance C** (pas de crate avec
-`cc`/`ring`/`aws-lc`) pour que la cross-compilation fonctionne partout sans
-toolchain C. TLS via `native-tls` (SChannel sur Windows, SecureTransport sur macOS,
+Contrainte de build : **Rust d'abord**. Une crate qui compile du C doit être dans la
+liste de l'[ADR-0002](adr/0002-pure-rust-no-c-deps.md) et se construire pour chaque
+cible : chacune demande un compilateur C. TLS via `native-tls` (SChannel sur Windows, SecureTransport sur macOS,
 OpenSSL système sur Linux — fourni par l'OS, pas compilé par nos soins).
 
 ## 3. Architecture logicielle
@@ -32,6 +32,7 @@ crates/auris        CLI (clap) + wiring (config, démarrage, arrêt propre)
 crates/auris-core   modèles, erreurs, événements
 crates/auris-sources  backends: local, SMB2/3, HTTP(S) range, UPnP/DLNA
 crates/auris-player   décodage + moteur de lecture + sortie audio (cpal)
+crates/auris-store    port de stockage et adaptateur SQLite (pas encore utilisé)
 crates/auris-library  index embarqué (sled), scan, recherche
 crates/auris-web      API REST v1 + WebSocket + UI embarquée
 crates/auris-updater  self-update GitHub

@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use auris_core::{AurisError, MutexExt, Playlist, Result, SmartRules, Track};
+use auris_core::{AurisError, Playlist, Result, SmartRules, Track};
 
 use crate::smart::eval_smart_tracks;
 use crate::{Library, TREE_PLAYLISTS, TREE_TRACKS, dec, enc, se};
@@ -31,7 +31,7 @@ impl Library {
 
     /// Creates a playlist. Unknown IDs are filtered out on read.
     pub fn create_playlist(&self, name: &str, track_ids: Vec<String>) -> Result<Playlist> {
-        let _keeping = self.covers.keeping.lock_or_recover();
+        let _keeping = self.keeping();
         self.new_playlist(name, track_ids, None)
     }
 
@@ -41,7 +41,7 @@ impl Library {
         name: &str,
         track_ids: Vec<String>,
     ) -> Result<Option<Playlist>> {
-        let _keeping = self.covers.keeping.lock_or_recover();
+        let _keeping = self.keeping();
         if self.playlists().iter().any(|p| p.name == name.trim()) {
             return Ok(None);
         }
@@ -63,15 +63,15 @@ impl Library {
             changed_at: None,
             rules,
         };
-        self.store_playlist(&p)?;
+        self.store_playlists(std::slice::from_ref(&p))?;
         Ok(p)
     }
 
-    /// Writes a playlist and tells who waits for it. Call it with `keeping` held.
-    fn store_playlist(&self, p: &Playlist) -> Result<()> {
-        self.tree(TREE_PLAYLISTS)
-            .insert(p.id.as_bytes(), enc(p)?)
-            .map_err(se)?;
+    /// Writes playlists and tells who waits for it. Call it with `keeping` held.
+    fn store_playlists(&self, ps: &[Playlist]) -> Result<()> {
+        let record = |p: &Playlist| Ok((p.id.clone(), Some(enc(p)?)));
+        let records: Result<Vec<_>> = ps.iter().map(record).collect();
+        self.tree(TREE_PLAYLISTS).save(records?)?;
         self.changes.playlists();
         Ok(())
     }
@@ -85,7 +85,7 @@ impl Library {
         name: Option<&str>,
         edit: impl FnOnce(&mut Playlist) -> std::result::Result<(), E>,
     ) -> std::result::Result<Option<Playlist>, E> {
-        let _keeping = self.covers.keeping.lock_or_recover();
+        let _keeping = self.keeping();
         let raw = self.tree(TREE_PLAYLISTS).get(id.as_bytes()).ok().flatten();
         let Some(mut p) = raw.and_then(|v| dec::<Playlist>(&v).ok()) else {
             return Ok(None);
@@ -95,7 +95,7 @@ impl Library {
         }
         edit(&mut p)?;
         p.changed_at = Some(chrono::Utc::now().timestamp());
-        self.store_playlist(&p)?;
+        self.store_playlists(std::slice::from_ref(&p))?;
         Ok(Some(p))
     }
 
@@ -170,21 +170,19 @@ impl Library {
 
     pub fn delete_playlist(&self, id: &str) -> Result<bool> {
         // `edit_playlist` must not write it again
-        let _keeping = self.covers.keeping.lock_or_recover();
-        let found = self
-            .tree(TREE_PLAYLISTS)
-            .remove(id.as_bytes())
-            .map_err(se)?
-            .is_some();
-        if found {
-            self.changes.playlists();
+        let _keeping = self.keeping();
+        let tree = self.tree(TREE_PLAYLISTS);
+        if !tree.contains_key(id).map_err(se)? {
+            return Ok(false);
         }
-        Ok(found)
+        tree.save([(id, None)])?;
+        self.changes.playlists();
+        Ok(true)
     }
 
     /// Creates a smart playlist (#98): dynamic list evaluated on each read.
     pub fn create_smart_playlist(&self, name: &str, rules: SmartRules) -> Result<Playlist> {
-        let _keeping = self.covers.keeping.lock_or_recover();
+        let _keeping = self.keeping();
         self.new_playlist(name, Vec::new(), Some(rules))
     }
 
@@ -220,10 +218,7 @@ impl Library {
 
     /// Adds/replaces playlists (backup restore).
     pub fn restore_playlists(&self, ps: &[Playlist]) -> Result<()> {
-        let _keeping = self.covers.keeping.lock_or_recover();
-        for p in ps {
-            self.store_playlist(p)?;
-        }
-        Ok(())
+        let _keeping = self.keeping();
+        self.store_playlists(ps)
     }
 }

@@ -53,7 +53,7 @@ class CiChangedTest(unittest.TestCase):
         env = {**self.env, **event, "GITHUB_OUTPUT": self.output.as_posix()}
         subprocess.run([BASH, SCRIPT.as_posix()], cwd=self.repo, env=env, check=True, capture_output=True, timeout=30)
         lines = [line.split("=") for line in self.output.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual([name for name, _ in lines], ["code", "ui", "docs", "ci", "tools", "pkg"])
+        self.assertEqual([name for name, _ in lines], ["code", "ui", "docs", "ci", "tools", "pkg", "store"])
         return {name for name, value in lines if value == "true"}
 
     def test_one_changed_file(self):
@@ -66,6 +66,7 @@ class CiChangedTest(unittest.TestCase):
             ".github/projections/auris-api-surface/extract.py": {"tools"},
             "README.md": {"docs"},
             "crates/auris-core/src/lib.rs": {"code"},
+            "crates/auris-store/src/port.rs": {"code", "store"},
             # a new route needs a mock: tools/test_check_mock_routes.py (#623)
             "crates/auris-web/src/fs/mod.rs": {"code", "tools"},
             "crates/auris-web/tests/api_fs.rs": {"code"},

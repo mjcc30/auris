@@ -2,37 +2,52 @@
 //! `match_overrides`, `spotify:track:<id>` -> URI of the chosen copy. The
 //! library hands it to the sources, which read it before any search.
 
-use auris_core::{MatchOverrides, Result};
+use std::sync::{Mutex, MutexGuard};
 
-use crate::disk::{Index, Tree};
+use auris_core::{MatchOverrides, MutexExt, Result};
+
+use crate::disk::{Index, Tree, waiting};
 use crate::se;
 
 pub(crate) const TREE_MATCH_OVERRIDES: &str = "match_overrides";
 
-pub(crate) struct SledMatchOverrides(Tree);
+pub(crate) struct SledMatchOverrides {
+    tree: Tree,
+    /// Held while a choice is saved, see `Tree::save`.
+    writing: Mutex<()>,
+}
 
 impl SledMatchOverrides {
     pub(crate) fn open(db: &Index) -> Result<Self> {
-        db.open_tree(TREE_MATCH_OVERRIDES).map(Self).map_err(se)
+        Ok(SledMatchOverrides {
+            tree: db.open_tree(TREE_MATCH_OVERRIDES).map_err(se)?,
+            writing: Mutex::new(()),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, ()> {
+        waiting(|| self.writing.lock_or_recover())
     }
 }
 
 impl MatchOverrides for SledMatchOverrides {
     fn get(&self, key: &str) -> Option<String> {
-        let bytes = self.0.get(key).ok()??;
+        let bytes = self.tree.get(key).ok()??;
         String::from_utf8(bytes.to_vec()).ok()
     }
 
     fn set(&self, key: &str, chosen: &str) -> Result<()> {
-        self.0.insert(key, chosen.as_bytes()).map_err(se)?;
-        self.0.flush().map_err(se)?;
-        Ok(())
+        let _writing = self.lock();
+        self.tree.save([(key, Some(chosen.into()))])
     }
 
     fn remove(&self, key: &str) -> Result<bool> {
-        let gone = self.0.remove(key).map_err(se)?.is_some();
-        self.0.flush().map_err(se)?;
-        Ok(gone)
+        let _writing = self.lock();
+        if !self.tree.contains_key(key).map_err(se)? {
+            return Ok(false);
+        }
+        self.tree.save([(key, None)])?;
+        Ok(true)
     }
 }
 
@@ -42,10 +57,18 @@ mod tests {
 
     const KEY: &str = "spotify:track:4cOdK2wGLETKBW3PvgPWqT";
 
+    fn folder() -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("auris-match-overrides-{}", uuid::Uuid::new_v4()))
+    }
+
+    fn open(dir: &std::path::Path) -> Index {
+        Index::new(sled::open(dir).unwrap(), dir, Box::new(|| None))
+    }
+
     #[test]
     fn a_choice_is_kept_replaced_and_forgotten_832() {
-        let db = sled::Config::new().temporary(true).open().unwrap();
-        let db = Index::new(db, Box::new(|| None));
+        let dir = folder();
+        let db = open(&dir);
         let store = SledMatchOverrides::open(&db).unwrap();
         assert_eq!(store.get(KEY), None);
         store.set(KEY, "src://yt/video/a").unwrap();
@@ -54,26 +77,22 @@ mod tests {
         assert!(store.remove(KEY).unwrap());
         assert!(!store.remove(KEY).unwrap(), "nothing left to forget");
         assert_eq!(store.get(KEY), None);
+        drop(store);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_choice_survives_a_restart_832() {
-        let dir = std::env::temp_dir().join(format!(
-            "auris-match-overrides-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let dir = folder();
         {
-            let db = Index::new(sled::open(&dir).unwrap(), Box::new(|| None));
+            let db = open(&dir);
             SledMatchOverrides::open(&db)
                 .unwrap()
                 .set(KEY, "src://ar/file/x/y.flac")
                 .unwrap();
         }
-        let db = Index::new(sled::open(&dir).unwrap(), Box::new(|| None));
+        let db = open(&dir);
         let store = SledMatchOverrides::open(&db).unwrap();
         assert_eq!(store.get(KEY).as_deref(), Some("src://ar/file/x/y.flac"));
         drop(store);

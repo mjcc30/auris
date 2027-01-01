@@ -9,7 +9,25 @@
 - Then: the UI series #904 to #910, #955, #958, #959, #973 to #976, #978, #1011, #1014, #1031, #1060, #1062 and #1066.
 - Still open: #841, part 2 (remote tracks in favorites and playlists).
 - #934 waits for the CasaOS guide to be followed on a real CasaOS.
-- Open follow-ups: #1110 (web page control to make a smart playlist a normal one; the server part is done), #1112 (lost tracks), #1117 (Automix jump), #1118 (MPD start), #1121 (flaky MPD tests).
+- Open follow-ups: #1110 (web page control to make a smart playlist a normal one; the server part is done), #1112 (lost tracks), #1117 (Automix jump), #1118 (MPD start).
+
+## 2026-12-31: damaged snapshot, confirmed changes (#1160)
+
+- **Start**: before sled opens the index, `snapshot.rs` checks the snapshot it would read (the highest `snap.*` name) with sled's own rule. A damaged one is renamed `damaged-N-snap.*`, and sled reads its log instead. **Never delete a snapshot**: a healthy one is what saves the library when `db` is the damaged file.
+- An older snapshot left behind brings no old data back: sled reads the rest from its log (tested).
+- **User changes** go through `Tree::save` (`disk.rs`): one write and one sync per action, before the answer. On an error the change is undone and the caller gets the error. The caller holds the lock of the records (`Library::keeping`, `history_writing`) from the reading to the end.
+- **Synced**: favorites, pins, playlists, ratings, bookmarks, share links, queue of the apps, history, chosen matches. **Not synced**: a scan, the regrouping of albums, the skips, an expired share link. A scan must never call `save`.
+- The wait goes through `waiting` (`block_in_place`), so the library stays synchronous and the server threads stay free. Do not call the library inside a `LocalSet`: `block_in_place` panics there.
+- **Pitfall**: sled never syncs its `blobs` folder (values too large for `db`, such as a playlist of thousands of tracks). `blobs.rs` does it, each file once: sled can leave old ones there for good, so never sync the whole folder at each change. After a start, the files of the last 10 minutes are synced once more, by the first change.
+- **Measured** on Windows, copy of a real library (16,817 tracks), 40 kills while writing: 185 confirmed playlists lost before, 0 after. Damaged snapshot: 0 starts of 4 before, 4 after. One favorite: about 2 ms before, 29 ms after (35 ms during a scan). With 401 files left in `blobs` (a playlist of 6,000 tracks edited 400 times): 36 ms, and up to 1.4 s for the first change after a start if they are all recent.
+- **Not tried yet**: a real power cut, and the other machines.
+
+## 2026-12-31: tests that failed now and then (#1121)
+
+- **Pitfall**: a test must not take a port with `bind(0)`, close it and open it later: another test can get it. Use `mpd_common::open_mpd` or `Port`.
+- **Pitfall**: tokio's `OwnedWriteHalf` sends a FIN on drop, so `set_zero_linger` needs `tokio::io::split`. A test that needs the clean close calls `Client::leave`.
+- **Pitfall**: sled can keep the lock of a library for a moment after the drop. A test opens a folder once; `purge_source` on a source with no track regroups the albums at once.
+- **Windows, free space**: `fs2::available_space` walks the whole path (about 100 ms on a busy PC). The library uses `disk::available_bytes`. `auris-web` and the library migration still use `fs2`.
 
 ## 2026-12-31: online tracks (#1138, #1139, #1152, #1159)
 

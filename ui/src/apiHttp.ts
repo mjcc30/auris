@@ -42,6 +42,33 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return (txt ? JSON.parse(txt) : null) as T;
 }
 
+/** A restart asked from the page closes the /ws socket within this time. */
+const RESTART_WITHIN_MS = 30_000;
+let restartUntil = 0;
+
+/** Wraps a request that restarts the server: the page then says so as soon as it goes (#380, #1131). */
+export function restartAsked<T>(call: Promise<T>): Promise<T> {
+  restartUntil = Date.now() + RESTART_WITHIN_MS;
+  return call.then(
+    (r) => {
+      if ((r as { ok?: boolean } | null)?.ok === false) restartUntil = 0;
+      return r;
+    },
+    (e: { status?: number }) => {
+      // refused; no status: the server went before it answered
+      if (e?.status) restartUntil = 0;
+      throw e;
+    },
+  );
+}
+
+/** Whether a socket closed now is that restart. True once. */
+export function takeRestartAsked(): boolean {
+  const asked = restartUntil > Date.now();
+  restartUntil = 0;
+  return asked;
+}
+
 export function post(body: unknown): RequestInit {
   return {
     method: "POST",

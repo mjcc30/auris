@@ -71,16 +71,17 @@ async fn probe_track_meta(s: &AppState, t: &Track) -> ApiResult<TrackMeta> {
         .unwrap_or("")
         .to_string();
     // Local path if available: ffprobe reads the file directly (#54).
-    let local_path = s.sources.local_path_for_uri(&t.uri);
-    read_meta(reader, ext, local_path).await
+    let (sources, uri) = (s.sources.clone(), t.uri.clone());
+    read_meta(reader, ext, move || sources.local_path_for_uri(&uri)).await
 }
 
+/// `local_path` asks the folder, which may hang: never on an async worker (#1011).
 async fn read_meta(
     reader: Box<dyn SeekRead>,
     ext: String,
-    local_path: Option<PathBuf>,
+    local_path: impl FnOnce() -> Option<PathBuf> + Send + 'static,
 ) -> ApiResult<TrackMeta> {
-    let read = move || probe_meta_with_path(reader, &ext, local_path).map(|(m, _, _)| m);
+    let read = move || probe_meta_with_path(reader, &ext, local_path()).map(|(m, _, _)| m);
     Ok(blocking(read).await??)
 }
 
@@ -389,7 +390,7 @@ mod tests {
         if std::env::var_os(CHILD).is_some() {
             auris_core::abort_on_panic();
             for ext in ["flac", "dsf"] {
-                let read = read_meta(Box::new(Broken), ext.into(), None).await;
+                let read = read_meta(Box::new(Broken), ext.into(), || None).await;
                 assert!(matches!(read, Err(ApiError(AurisError::Internal))), "{ext}");
             }
             return;

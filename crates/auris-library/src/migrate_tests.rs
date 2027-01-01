@@ -83,7 +83,7 @@ impl Old {
 
     fn store_with(&self, needed: u64) -> CoverStore {
         let db = retry(|| open_index(&self.root, needed)).unwrap();
-        let db = crate::disk::Index::new(db, Box::new(|| None));
+        let db = crate::disk::Index::new(db, &self.root.join(INDEX_DIR), Box::new(|| None));
         CoverStore::open(&self.root, &db).unwrap()
     }
 

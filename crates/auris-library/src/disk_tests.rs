@@ -376,3 +376,119 @@ fn the_free_space_is_read_from_the_folder_itself_1121() {
     std::fs::remove_dir_all(&base).unwrap();
     assert!(read.is_some(), "no reading of a long path");
 }
+
+#[test]
+fn a_change_that_is_not_on_disk_is_undone_1160() {
+    let f = fixture();
+    let db = open_db(&f.index()).unwrap();
+    // the file to sync is not there
+    let broken = Index::new(db.clone(), &f.root.join("gone"), Box::new(|| None));
+    let index = Index::new(db, &f.index(), Box::new(|| None));
+    let tree = index.open_tree("t").unwrap();
+    let some = |v: &str| Some(v.as_bytes().to_vec());
+    tree.save([("a", some("1")), ("b", some("2"))]).unwrap();
+    let content = || -> Vec<_> { tree.iter().map(|e| e.unwrap()).collect() };
+    let before = content();
+
+    let records = [("a", some("9")), ("b", None), ("c", some("3")), ("d", None)];
+    broken
+        .open_tree("t")
+        .unwrap()
+        .save(records.clone())
+        .unwrap_err();
+    assert_eq!(content(), before);
+    tree.save(records).unwrap();
+    assert_eq!(
+        content(),
+        [("a".into(), "9".into()), ("c".into(), "3".into())]
+    );
+}
+
+#[test]
+fn a_long_list_is_one_write_1160() {
+    let f = fixture();
+    // the free space is read once per write
+    let writes = Arc::new(AtomicU64::new(0));
+    let free = {
+        let writes = writes.clone();
+        move || {
+            writes.fetch_add(1, Ordering::SeqCst);
+            Some(PLENTY)
+        }
+    };
+    let lib = Library::open_on(&f.root, f.sources.clone(), Box::new(free)).unwrap();
+    let ids: Vec<String> = (0..100).map(|n| format!("t{n}")).collect();
+    let p = lib.create_playlist("Mine", vec![]).unwrap();
+    let playlists: Vec<_> = ids
+        .iter()
+        .map(|id| auris_core::Playlist {
+            id: id.clone(),
+            ..p.clone()
+        })
+        .collect();
+    let share = lib.create_share(ShareKind::Track, "t1", "T", None).unwrap();
+    let shares: Vec<_> = ids
+        .iter()
+        .map(|id| auris_core::ShareLink {
+            token: id.clone(),
+            ..share.clone()
+        })
+        .collect();
+    let bookmarks: Vec<_> = ids
+        .iter()
+        .map(|id| auris_core::Bookmark {
+            track_id: id.clone(),
+            position_ms: 1,
+            comment: String::new(),
+            created_at: 1,
+            changed_at: 1,
+        })
+        .collect();
+    let stars: Vec<_> = ids.iter().map(|id| (FavKind::Track, &id[..])).collect();
+    let plays: Vec<_> = ids.iter().map(|id| (&id[..], Some(1))).collect();
+    let ratings = ids.iter().map(|id| (id.clone(), 3)).collect();
+
+    let once = |name: &str, change: &dyn Fn() -> auris_core::Result<()>| {
+        let before = writes.load(Ordering::SeqCst);
+        change().unwrap();
+        let n = writes.load(Ordering::SeqCst) - before;
+        assert_eq!(n, 1, "{name}");
+    };
+    once("playlists", &|| lib.restore_playlists(&playlists));
+    once("shares", &|| lib.restore_shares(&shares));
+    once("bookmarks", &|| lib.restore_bookmarks(&bookmarks));
+    once("ratings", &|| lib.restore_ratings(&ratings));
+    once("no rating", &|| lib.restore_ratings(&Default::default()));
+    once("favorites", &|| lib.set_favorites(&stars, true));
+    once("history", &|| lib.record_plays(&plays));
+    assert_eq!((lib.playlists().len(), lib.shares().len()), (101, 101));
+    assert_eq!((lib.bookmarks().len(), lib.ratings().len()), (100, 0));
+}
+
+/// A change waits for the disk, or for another change that does. On a server
+/// with one thread, everything else would wait too.
+#[test]
+fn a_change_that_waits_does_not_stop_the_server_1160() {
+    use std::time::Duration;
+    let f = fixture();
+    let lib = Arc::new(f.open());
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    // another change, on a disk that takes its time
+    let busy = lib.covers.keeping.lock_or_recover();
+    let change = rt.spawn({
+        let lib = lib.clone();
+        async move { lib.toggle_favorite(FavKind::Track, "t1") }
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    let (done, answer) = std::sync::mpsc::channel();
+    rt.spawn(async move { done.send(()) });
+    let answered = answer.recv_timeout(Duration::from_secs(5));
+    assert!(!change.is_finished());
+    drop(busy);
+    assert!(rt.block_on(change).unwrap().unwrap());
+    assert!(answered.is_ok(), "the server waited for the disk");
+}

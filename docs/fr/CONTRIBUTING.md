@@ -28,7 +28,7 @@ cargo install cocogitto cargo-llvm-cov   # outils de CI en local (optionnel)
 2. Créez une branche nommée `type/court-desc` : `feat/lecture-smb`, `fix/seek-dsd`, `docs/api`...
    - **Refacto = branche dédiée** `refactor/<scope>` (ex. `refactor/ui-vues`), jamais directement sur `main`.
 3. **TDD** : écrivez le test qui échoue, puis le code qui le fait passer (red → green → refactor).
-   - Tout nouveau code logique dans `auris-core`, `auris-sources`, `auris-player`, `auris-library`, `auris-web`, `auris-updater` doit arriver **avec** ses tests (`#[cfg(test)]` ou `tests/`).
+   - Tout nouveau code logique dans `auris-core`, `auris-sources`, `auris-player`, `auris-store`, `auris-library`, `auris-web`, `auris-updater` doit arriver **avec** ses tests (`#[cfg(test)]` ou `tests/`).
    - **Refacto sans régression** : extraire la logique pure dans un module testable, le couvrir par des tests unitaires, puis déplacer le code ; les tests de non-régression (unitaires + e2e UI) doivent passer **avant et après** chaque commit. Exemples de référence : `crates/auris-player/src/queue.rs`, `crates/auris-web/src/util.rs`, `ui/src/player.ts`, `ui/src/queue.ts`.
    - `cargo test` doit être vert sur votre branche, sans exception.
 4. Ouvrez une PR vers `main` (voir `.github/PULL_REQUEST_TEMPLATE.md`).

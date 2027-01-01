@@ -45,6 +45,7 @@ export class BrowserAudio {
   private rate = 44100;
   private channels = 2;
   private running = false;
+  private heard = 0; // when the socket last brought something
 
   get active(): boolean {
     return this.running;
@@ -69,14 +70,26 @@ export class BrowserAudio {
     // the server only streams to the targeted device (#668)
     const ws = new WebSocket(withDevice(`${proto}://${location.host}/ws/audio`));
     ws.binaryType = "arraybuffer";
-    ws.onmessage = (e) => this.onMessage(e);
-    ws.onclose = () => {
-      this.ws = null;
+    ws.onmessage = (e) => {
+      this.heard = Date.now();
+      this.onMessage(e);
     };
-    ws.onerror = () => {
-      this.ws = null;
+    // a socket closed late must not forget the one that took its place
+    ws.onclose = ws.onerror = () => {
+      if (this.ws === ws) this.ws = null;
     };
     this.ws = ws;
+  }
+
+  /**
+   * #1131, after the server was away: opens the socket again, and replaces one that
+   * brings nothing any more. The context and the sound planned stay: no new gesture.
+   */
+  reconnect(): void {
+    if (!this.running || (this.ws && Date.now() - this.heard < 1000)) return;
+    this.ws?.close();
+    this.ws = null;
+    this.start();
   }
 
   stop(): void {

@@ -5,14 +5,15 @@
 use std::collections::HashSet;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use auris_core::{AurisError, MutexExt, Result, contain, to_hex, write_atomic};
 use sha2::{Digest, Sha256};
 
+use crate::blobs::Blobs;
 use crate::disk::{Index, Tree};
-use crate::migrate::{Counting, INDEX_DIR};
+use crate::migrate::Counting;
 use crate::{TREE_COVERS, se};
 
 pub(crate) const COVERS_DIR: &str = "library-covers";
@@ -50,7 +51,6 @@ impl CoverPart {
 
 pub(crate) struct CoverStore {
     pub(crate) db: Index,
-    index_dir: PathBuf,
     dir: PathBuf,
     /// Created by the first write, see `open`.
     refs: OnceLock<Tree>,
@@ -75,7 +75,6 @@ impl CoverStore {
         std::fs::create_dir_all(&dir)?;
         let store = CoverStore {
             db: db.clone(),
-            index_dir: data_dir.join(INDEX_DIR),
             dir,
             refs: OnceLock::new(),
             inline: db.open_tree(TREE_COVERS).map_err(se)?,
@@ -204,7 +203,7 @@ impl CoverStore {
 
     /// Puts the whole index on disk.
     pub(crate) fn flush(&self, limit: Duration) -> Result<()> {
-        flush(&self.db, &self.index_dir, limit)
+        flush(&self.db, self.db.blobs(), limit)
     }
 
     fn sweep(&self) -> Result<()> {
@@ -238,15 +237,15 @@ fn remove_damaged(path: &Path) {
     let _ = std::fs::remove_file(path);
 }
 
-/// `Db::flush` alone does not survive a power cut on Linux: sled 0.34 only
-/// calls `sync_file_range` there. It also never returns once a full disk has
-/// stopped sled's own thread, hence the limit.
-pub(crate) fn flush(db: &sled::Db, index_dir: &Path, limit: Duration) -> Result<()> {
-    let (db, file) = (db.clone(), index_dir.join("db"));
+/// Puts the whole index of a tree on disk. `flush` of sled alone does not
+/// survive a power cut on Linux: sled 0.34 only calls `sync_file_range` there.
+/// It also never returns once a full disk has stopped sled's own thread, hence
+/// the limit.
+pub(crate) fn flush(tree: &sled::Tree, blobs: &Arc<Blobs>, limit: Duration) -> Result<()> {
+    let (tree, blobs) = (tree.clone(), blobs.clone());
     within(limit, move || {
-        db.flush().map_err(se)?;
-        let file = std::fs::OpenOptions::new().write(true).open(file)?;
-        Ok(file.sync_all()?)
+        tree.flush().map_err(se)?;
+        blobs.sync().map(|_| ())
     })
 }
 

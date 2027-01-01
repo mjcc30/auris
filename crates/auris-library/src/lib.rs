@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use auris_core::{
     Album, Artist, AurisError, DecadeFacet, GenreFacet, MatchOverrides, MutexExt, Result, Track,
@@ -11,6 +11,7 @@ use auris_core::{
 use auris_sources::SourcesManager;
 
 mod app_queue;
+mod blobs;
 mod bookmarks;
 mod browse;
 mod caches;
@@ -30,6 +31,7 @@ mod scan;
 mod search;
 mod shares;
 mod smart;
+mod snapshot;
 pub use changes::LibraryChanges;
 pub use covers::CoverPart;
 pub use scan::{ScanPhase, ScanStatus};
@@ -86,9 +88,11 @@ pub struct Library {
     sources: Arc<SourcesManager>,
     scan_status: Arc<Mutex<ScanStatus>>,
     memo: Arc<Mutex<Memos>>,
-    /// Held from the reading of the history, or of the skips, to its writing: an
-    /// app back online sends its plays all at once.
+    /// Held from the reading of the history to its writing on disk: an app back
+    /// online sends its plays all at once.
     history_writing: Mutex<()>,
+    /// The same for the skips, apart: "next" must not wait for the disk.
+    skips_writing: Mutex<()>,
     changes: changes::Changes,
     /// Owns the `match_overrides` store handed (weakly) to the sources (#832):
     /// dropping the library releases the sled lock on the data dir.
@@ -125,8 +129,8 @@ impl Library {
         free: disk::FreeBytes,
     ) -> Result<Self> {
         let db = migrate::open_index(data_dir, migrate::COPY_FREE_BYTES)?;
-        let db = disk::Index::new(db, free);
-        db.keep_reserve(&data_dir.join(migrate::INDEX_DIR));
+        let db = disk::Index::new(db, &data_dir.join(migrate::INDEX_DIR), free);
+        db.keep_reserve();
         for t in [
             TREE_TRACKS,
             TREE_BY_URI,
@@ -163,6 +167,7 @@ impl Library {
             scan_status: Arc::new(Mutex::new(ScanStatus::default())),
             memo,
             history_writing: Mutex::new(()),
+            skips_writing: Mutex::new(()),
             changes: Default::default(),
             _match_overrides: store,
         })
@@ -192,6 +197,11 @@ impl Library {
             return dec::<Album>(&album).ok()?.cover_track_id;
         }
         dec::<Artist>(&entry(TREE_ARTISTS)?).ok()?.cover_track_id
+    }
+
+    /// The lock of what the user keeps, for a change of it (see `CoverStore`).
+    fn keeping(&self) -> MutexGuard<'_, ()> {
+        disk::waiting(|| self.covers.keeping.lock_or_recover())
     }
 
     pub fn sources(&self) -> Arc<SourcesManager> {

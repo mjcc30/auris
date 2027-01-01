@@ -8,11 +8,25 @@
 
 use std::io::{Error, ErrorKind};
 use std::ops::Deref;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Once};
+use std::time::Duration;
 
-use auris_core::MutexExt;
+use auris_core::{MutexExt, Result};
 use sled::{Batch, IVec};
+
+use crate::blobs::Blobs;
+use crate::covers::{flush, within};
+use crate::se;
+use crate::snapshot::set_aside_damaged;
+
+/// Time left to the disk to save a change. A scan can keep an SD card busy for
+/// seconds: better a late answer than a change refused.
+const SAVE_LIMIT: Duration = Duration::from_secs(20);
+/// To undo it: in memory only, unless sled no longer answers.
+/// shortcut: an undo that ends later than this could replace a newer change,
+/// wait for it without a limit if a disk ever does that.
+const UNDO_LIMIT: Duration = Duration::from_secs(2);
 
 /// Free space under which the library refuses to change.
 pub(crate) const MIN_FREE_BYTES: u64 = 64_000_000;
@@ -39,6 +53,7 @@ pub(crate) fn open_db(path: &Path) -> sled::Result<sled::Db> {
 
 fn open_with<T>(path: &Path, open: impl Fn() -> sled::Result<T>) -> sled::Result<T> {
     remove_half_snapshots(path);
+    set_aside_damaged(path);
     match open() {
         Err(sled::Error::Io(e))
             if e.kind() == ErrorKind::StorageFull
@@ -133,6 +148,8 @@ fn news(told: &mut Room, now: Room) -> Option<Room> {
 }
 
 struct Disk {
+    dir: PathBuf,
+    blobs: Arc<Blobs>,
     free: FreeBytes,
     told: Mutex<Room>,
     unknown: Once,
@@ -146,8 +163,11 @@ pub(crate) struct Index {
 }
 
 impl Index {
-    pub(crate) fn new(db: sled::Db, free: FreeBytes) -> Self {
+    /// `dir` is the folder of `db`.
+    pub(crate) fn new(db: sled::Db, dir: &Path, free: FreeBytes) -> Self {
         let disk = Disk {
+            dir: dir.to_path_buf(),
+            blobs: Arc::new(Blobs::open(dir)),
             free,
             told: Mutex::new(Room::Enough),
             unknown: Once::new(),
@@ -165,6 +185,10 @@ impl Index {
         })
     }
 
+    pub(crate) fn blobs(&self) -> &Arc<Blobs> {
+        &self.disk.blobs
+    }
+
     pub(crate) fn free_bytes(&self) -> Option<u64> {
         (self.disk.free)()
     }
@@ -174,9 +198,9 @@ impl Index {
         self.disk.check()
     }
 
-    /// Keeps `RESERVE` in `dir` for a later start, if there is plenty of room.
-    pub(crate) fn keep_reserve(&self, dir: &Path) {
-        let file = dir.join(RESERVE);
+    /// Keeps `RESERVE` for a later start, if there is plenty of room.
+    pub(crate) fn keep_reserve(&self) {
+        let file = self.disk.dir.join(RESERVE);
         if self
             .free_bytes()
             .is_some_and(|f| room_in(f) == Room::Enough)
@@ -254,6 +278,57 @@ impl Tree {
     pub(crate) fn apply_batch(&self, batch: Batch) -> sled::Result<()> {
         self.disk.check()?;
         self.tree.apply_batch(batch)
+    }
+
+    /// Writes a change made by the user, and returns once it is on disk: what
+    /// Auris confirms must survive a crash (#1160). A record without a value is
+    /// removed. All of them or none, in one sync, which also writes what a scan
+    /// has pending: a scan never calls this.
+    ///
+    /// On an error the tree is what it was. For that, the caller holds the lock
+    /// of these records (see `waiting`) from their reading to the end.
+    pub(crate) fn save<K: AsRef<[u8]>>(
+        &self,
+        records: impl IntoIterator<Item = (K, Option<Vec<u8>>)>,
+    ) -> Result<()> {
+        let mut records = records.into_iter().peekable();
+        if records.peek().is_none() {
+            return Ok(());
+        }
+        let (mut new, mut old) = (Batch::default(), Batch::default());
+        for (key, value) in records {
+            let key = key.as_ref();
+            match self.tree.get(key).map_err(se)? {
+                Some(was) => old.insert(key, was),
+                None => old.remove(key),
+            }
+            match value {
+                Some(value) => new.insert(key, value),
+                None => new.remove(key),
+            }
+        }
+        self.apply_batch(new).map_err(se)?;
+        waiting(|| {
+            flush(&self.tree, &self.disk.blobs, SAVE_LIMIT).inspect_err(|e| {
+                tracing::warn!("library: change not saved: {e}");
+                // without `check`, and with a limit: sled may be what failed
+                let tree = self.tree.clone();
+                let undone = within(UNDO_LIMIT, move || tree.apply_batch(old).map_err(se));
+                if let Err(e) = undone {
+                    tracing::warn!("library: change not undone: {e}");
+                }
+            })
+        })
+    }
+}
+
+/// Runs what waits for the disk, or for a lock held meanwhile. The other tasks
+/// of the thread go on elsewhere, so a slow disk does not stop the web server.
+pub(crate) fn waiting<T>(f: impl FnOnce() -> T) -> T {
+    use tokio::runtime::{Handle, RuntimeFlavor};
+    match Handle::try_current().map(|h| h.runtime_flavor()) {
+        Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(f),
+        _ => f(),
     }
 }
 
