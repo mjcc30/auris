@@ -194,6 +194,7 @@ export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
       management: "bluetoothctl",
       os: "linux",
       adapter_on: true,
+      adapter_state: "on",
       scanning: false,
       devices: [
         { mac: "58:4C:9A:01:02:03", name: "Eris Sub 8BT", paired: true, trusted: true, connected: true, audio: true, output_name: "bluez_output.58_4C_9A_01_02_03.a2dp_sink" },
