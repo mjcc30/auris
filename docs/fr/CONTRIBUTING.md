@@ -64,7 +64,7 @@ les versions.
 ## 4. Qualité & couverture
 
 - `cargo fmt --check` et `cargo clippy --all-targets -- -D warnings` doivent passer (CI).
-- **Couverture** : `cargo llvm-cov --lcov --output-path lcov.info` ; minimum **60 %**
+- **Couverture** : `cargo llvm-cov --lcov --output-path lcov.info` ; minimum **80 %**
   sur les crates non-UI, objectif 80 % sur `auris-core`. La CI publie le rapport en
   artifact, commente la PR, et **fait échouer le job sous le seuil** (`--fail-under-lines`).
 - **Mutation testing** (filet de sécurité du refactor, #258) : `cargo mutants` tourne

@@ -38,10 +38,8 @@ export default defineConfig({
       exclude: ["src/**/*.test.{ts,tsx}", "src/main.tsx"],
       // json-summary alimente le scoring UX/UI/DX (#479, tools/uxdx_score.py)
       reporter: ["text", "lcov", "json-summary"],
-      // seuils planchers (ratchet coverage, #479) : relevés au niveau réel mesuré
-      // (10,3/10,9/5,8/11,5 %) avec une petite marge anti-flaky -> à monter
-      // progressivement. Le score précis est ratcheté par tools/uxdx-baseline.json.
-      thresholds: { statements: 10, branches: 10, functions: 5, lines: 10 },
+      // Floor a little under the measured 37.0/41.1/27.3/40.2 % (#1203).
+      thresholds: { statements: 35, branches: 35, functions: 25, lines: 35 },
     },
   },
   build: {
