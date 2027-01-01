@@ -24,19 +24,22 @@ use auris_core::{MutexExt, OutputMode, PlayerState, RwLockExt};
 
 use crate::{ApiResult, AppState, contain::OnDrop};
 
+mod adapter;
 mod parse;
 mod routes;
 #[cfg(all(test, not(windows)))]
 mod tests;
 
+pub use adapter::AdapterState;
+use adapter::parse_show;
 use parse::{
-    ctl_failed, is_mac, parse_devices, parse_found, parse_info, parse_version_line,
+    clean, ctl_failed, is_mac, parse_devices, parse_found, parse_info, parse_version_line,
     resolve_output_name, strip_agent_errors,
 };
 pub(crate) use routes::router;
 
 fn err(msg: impl Into<String>) -> crate::ApiError {
-    crate::ApiError(auris_core::AurisError::other(msg.into()))
+    crate::ApiError(auris_core::AurisError::Bluetooth(msg.into()))
 }
 
 const LOG_TAIL: usize = 200;
@@ -84,6 +87,8 @@ pub struct BtStatus {
     pub management: String,
     pub os: String,
     pub adapter_on: bool,
+    /// Why `adapter_on` is false (#1107).
+    pub adapter_state: AdapterState,
     pub scanning: bool,
     /// Known (paired) devices.
     pub devices: Vec<BtDevice>,
@@ -164,7 +169,8 @@ impl BluetoothHub {
         }
     }
 
-    /// Runs `bluetoothctl` with a scripted stdin, returns combined output.
+    /// Runs `bluetoothctl` with a scripted stdin, returns combined output
+    /// without its terminal codes.
     async fn run_ctl(&self, script: &str) -> ApiResult<String> {
         let mut cmd = Command::new(&self.bin);
         cmd.stdin(std::process::Stdio::piped())
@@ -192,36 +198,15 @@ impl BluetoothHub {
         .await
         .map_err(|_| err("bluetoothctl: timeout"))?
         .map_err(|e| err(format!("bluetoothctl: {e}")))?;
-        Ok(format!(
+        Ok(clean(&format!(
             "{}{}",
             String::from_utf8_lossy(&waited.stdout),
             String::from_utf8_lossy(&waited.stderr)
-        ))
+        )))
     }
 
     async fn available(&self) -> bool {
         self.run_ctl("version\nquit\n").await.is_ok()
-    }
-
-    /// Powers the adapter on (`power on`) and waits for `Powered: yes` — bluez
-    /// applies the property asynchronously, so poll `power show`. No-op when
-    /// bluetoothctl is absent (the caller's spawn error is the meaningful one).
-    async fn power_on(&self, what: &str) -> ApiResult<()> {
-        if !self.available().await {
-            return Ok(());
-        }
-        let _ = self.run_ctl("power on\n").await;
-        for _ in 0..8 {
-            match self.run_ctl("power show\n").await {
-                Ok(p) if p.lines().any(|l| l.contains("Powered: yes")) => return Ok(()),
-                Ok(_) => {}
-                Err(_) => return Ok(()), // transient: let the real command report it
-            }
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
-        Err(err(format!(
-            "{what}: adaptateur Bluetooth éteint (`power on` sans effet) — vérifiez rfkill / hci0"
-        )))
     }
 
     /// Fresh status: probe + adapter power + known devices (BlueZ side).
@@ -246,6 +231,7 @@ impl BluetoothHub {
             management: Self::management(available),
             os,
             adapter_on: false,
+            adapter_state: AdapterState::Unknown,
             scanning,
             devices: Vec::new(),
             found,
@@ -258,8 +244,13 @@ impl BluetoothHub {
             push_log(&mut st.log, st.error.clone().unwrap());
         }
         if available {
-            if let Ok(p) = self.run_ctl("power show\n").await {
-                st.adapter_on = p.lines().any(|l| l.contains("Powered: yes"));
+            if let Ok(out) = self.run_ctl("show\n").await {
+                st.adapter_state = parse_show(&out);
+                st.adapter_on = st.adapter_state == AdapterState::On;
+            }
+            if let Some(problem) = st.adapter_state.problem() {
+                st.error = Some(problem.to_string());
+                push_log(&mut st.log, problem.to_string());
             }
             if let Ok(d) = self.run_ctl("devices\n").await {
                 for (mac, name) in parse_devices(&d) {
@@ -326,11 +317,11 @@ impl BluetoothHub {
         .await
         .map_err(|_| err("bluetoothctl scan: timeout"))?
         .map_err(|e| err(format!("bluetoothctl scan: {e}")))?;
-        let text = format!(
+        let text = clean(&format!(
             "{}{}",
             String::from_utf8_lossy(&waited.stdout),
             String::from_utf8_lossy(&waited.stderr)
-        );
+        ));
         // agent registration errors are not fatal for discovery (#542): the
         // agent only serves pairing, another client may already hold the slot
         if let Some(f) = ctl_failed(&strip_agent_errors(&text)) {

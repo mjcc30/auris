@@ -131,6 +131,27 @@ percent (`%20`) ou les espaces bruts dans le chemin.)
 | POST | `/api/system/reboot` | redémarre la machine (`power_control`, actif par défaut #534 ; 403 si `false` explicite) |
 | POST | `/api/system/shutdown` | éteint la machine (`power_control`, actif par défaut #534 ; 403 si `false` explicite) |
 
+## Sortie Bluetooth (#34)
+
+Sous Linux, Auris pilote BlueZ avec `bluetoothctl` ; sous Windows, l'appairage
+se fait dans les réglages du système. Les routes sont décrites dans
+[la version anglaise](../en/API.md#bluetooth-output-34).
+
+`GET /api/bluetooth/status` donne `adapter_on` et `adapter_state` (#1107).
+`adapter_on` ne vaut `true` que pour `on` ; pour les trois derniers états,
+`error` dit le problème, et le scan, l'appairage et la connexion répondent 400
+avec le même message.
+
+| `adapter_state` | Signification | Que faire |
+|---|---|---|
+| `on` | l'adaptateur est allumé | rien |
+| `off` | éteint | rien : le scan, l'appairage et la connexion l'allument |
+| `blocked` | le système bloque la radio (`PowerState: off-blocked`) | lancer une fois `sudo rfkill unblock bluetooth` sur la machine. Auris ne lance jamais `sudo` et ne débloque jamais la radio lui-même |
+| `absent` | aucun contrôleur (`No default controller available`) | vérifier l'adaptateur avec `bluetoothctl list` |
+| `unknown` | `bluetoothctl` n'a rien répondu (aussi la valeur quand `available` vaut `false`) | vérifier `systemctl status bluetooth` |
+
+Les versions de BlueZ sans ligne `PowerState` donnent seulement `on` ou `off`.
+
 ## Réglages (menu « Réglages » façon Volumio Nova)
 
 | Méthode | Route | Description |

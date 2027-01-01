@@ -1,41 +1,316 @@
 //! Hub tests against a fake `bluetoothctl` (a shell script, so not on Windows).
+//!
+//! The fake answers like bluez 5.82 driven through a pipe: coloured prompt,
+//! coloured event tags, `Invalid argument show` for `power show` (#1107).
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::BluetoothHub;
+use super::{BluetoothHub, BtStatus};
 
-#[cfg(not(windows))]
-#[tokio::test]
-async fn hub_avec_mock_bluetoothctl_34() {
-    let dir = std::env::temp_dir().join(format!("auris-bt-mock-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let bin = dir.join("bluetoothctl-mock");
-    let script = "#!/bin/sh
+const MAC: &str = "58:4C:9A:01:02:03";
+const UNBLOCK: &str = "sudo rfkill unblock bluetooth";
+
+/// Flag files next to the script change its behaviour: `power.state`
+/// (yes|no|blocked), `stuck`, `agent-broken`, `no-adapter`, `no-daemon`,
+/// `old-bluez` (no `PowerState` line). Received commands go to `cmds.log`.
+const FAKE: &str = r#"#!/bin/sh
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+ST="$DIR/power.state"
+[ -f "$ST" ] || echo no > "$ST"
+printf 'Waiting to connect to bluetoothd...'
+[ -f "$DIR/no-daemon" ] && { printf '\r\033[K'; exit 0; }
+printf '\r\033[19P'
+prompt() { printf '\033[0;94m[bluetoothctl]> \033[0m%s\n' "$1"; }
 while IFS= read -r line; do
-  case \"$line\" in
-    version*) echo \"bluetoothctl: 5.66\" ;;
-    \"power show\") printf 'Controller 00:11:22:33:44:55 (public)\n\tPowered: yes\n' ;;
-    devices) printf 'Device 58:4C:9A:01:02:03 Eris Sub 8BT\n' ;;
-    \"info \"*) printf 'Device 58:4C:9A:01:02:03 (public)\n\tName: Eris Sub 8BT\n\tPaired: yes\n\tTrusted: yes\n\tConnected: yes\n\tUUID: Audio Sink        (0000110b-0000-1000-8000-00805f9b34fb)\n' ;;
-    \"connect \"*) printf '[CHG] Device 58:4C:9A:01:02:03 Connected: yes\nConnection: Successful\n' ;;
-    \"pair \"*) printf 'Pairing successful\n' ;;
-    *) : ;;
+  printf '%s\n' "$line" >> "$DIR/cmds.log"
+  prompt "$line"
+  case "$line" in
+    version) echo "Version 5.82"; continue ;;
+    quit) break ;;
+    "power show") echo "Invalid argument show"; continue ;;
+  esac
+  if [ -f "$DIR/no-adapter" ]; then echo "No default controller available"; continue; fi
+  case "$line" in
+    show)
+      printf 'Controller 00:11:22:33:44:55 (public)\n\tManufacturer: 0x0002 (2)\n\tVersion: 0x09 (9)\n\tName: test\n'
+      case "$(cat "$ST")" in
+        yes) powered=yes; state=on ;;
+        blocked) powered=no; state=off-blocked ;;
+        *) powered=no; state=off ;;
+      esac
+      printf '\tPowered: %s\n' "$powered"
+      [ -f "$DIR/old-bluez" ] || printf '\tPowerState: %s\n' "$state"
+      printf '\tDiscoverable: no\n' ;;
+    "power on")
+      if [ "$(cat "$ST")" = blocked ]; then
+        echo "Failed to set power on: org.bluez.Error.Blocked"
+      elif [ -f "$DIR/stuck" ]; then
+        echo "Failed to set power on: org.bluez.Error.Failed"
+      else
+        echo yes > "$ST"
+        echo "Changing power on succeeded"
+      fi ;;
+    "agent on"|default-agent)
+      if [ -f "$DIR/agent-broken" ] || [ "$(cat "$ST")" != yes ]; then
+        echo "Failed to register agent object"
+      else
+        echo "Agent registered"
+      fi ;;
+    "scan on")
+      if [ "$(cat "$ST")" = yes ]; then
+        echo "Discovery started"
+        printf '\r\033[K[\033[0;92mNEW\033[0m] Device 58:4C:9A:01:02:03 Eris Sub 8BT\n'
+        printf '\r\033[K[\033[0;93mCHG\033[0m] Device AA:BB:CC:DD:EE:FF RSSI: 0xffffffc4 (-60)\n'
+      else
+        echo "Failed to start discovery: org.bluez.Error.NotReady"
+      fi ;;
+    "scan off") echo "Discovery stopped" ;;
+    devices) echo "Device 58:4C:9A:01:02:03 Eris Sub 8BT" ;;
+    "info "*) printf 'Device 58:4C:9A:01:02:03 (public)\n\tName: Eris Sub 8BT\n\tPaired: yes\n\tTrusted: yes\n\tConnected: yes\n\tUUID: Audio Sink        (0000110b-0000-1000-8000-00805f9b34fb)\n' ;;
+    "pair "*) echo "Pairing successful" ;;
+    "connect "*) echo "Connection successful" ;;
   esac
 done
-";
-    write_executable_mock(&bin, script);
-    let hub = BluetoothHub::with_bin(bin.to_str().unwrap());
+"#;
+
+struct Fake {
+    dir: PathBuf,
+    bin: PathBuf,
+}
+
+impl Fake {
+    /// A fresh fake whose adapter is `power` (yes|no|blocked).
+    fn new(name: &str, power: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("auris-bt-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("bluetoothctl-mock");
+        write_executable_mock(&bin, FAKE);
+        let fake = Fake { dir, bin };
+        fake.set("power.state", power);
+        let _ = std::fs::remove_file(fake.dir.join("cmds.log"));
+        fake
+    }
+
+    fn set(&self, flag: &str, content: &str) {
+        std::fs::write(self.dir.join(flag), content).unwrap();
+    }
+
+    fn hub(&self) -> std::sync::Arc<BluetoothHub> {
+        BluetoothHub::with_bin_window(self.bin.to_str().unwrap(), Duration::from_millis(50))
+    }
+
+    fn commands(&self) -> String {
+        std::fs::read_to_string(self.dir.join("cmds.log")).unwrap_or_default()
+    }
+}
+
+impl Drop for Fake {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The status as the API sends it.
+fn json(st: &BtStatus) -> serde_json::Value {
+    serde_json::to_value(st).unwrap()
+}
+
+/// `ApiError` has no `Debug`: unwrap with its message.
+fn ok(r: crate::ApiResult<BtStatus>) -> BtStatus {
+    r.unwrap_or_else(|e| panic!("{}", e.0))
+}
+
+fn message(r: crate::ApiResult<BtStatus>) -> String {
+    r.map(|_| ())
+        .expect_err("the action must be refused")
+        .0
+        .to_string()
+}
+
+#[tokio::test]
+async fn hub_avec_mock_bluetoothctl_34() {
+    let fake = Fake::new("hub", "yes");
+    let hub = fake.hub();
     let st = hub.refresh().await;
     assert!(st.available, "{:?}", st.error);
-    assert_eq!(st.version, "5.66");
-    assert!(st.adapter_on);
     assert_eq!(st.devices.len(), 1);
     assert_eq!(st.devices[0].name, "Eris Sub 8BT");
     assert!(st.devices[0].audio && st.devices[0].connected && st.devices[0].trusted);
-    assert!(hub.connect("58:4C:9A:01:02:03").await.is_ok());
-    assert!(hub.pair("58:4C:9A:01:02:03").await.is_ok());
+    assert!(hub.connect(MAC).await.is_ok());
+    assert!(hub.pair(MAC).await.is_ok());
     assert!(hub.connect("nope").await.is_err());
+}
+
+#[tokio::test]
+async fn version_without_terminal_codes_1107() {
+    let fake = Fake::new("version", "yes");
+    assert_eq!(fake.hub().refresh().await.version, "5.82");
+}
+
+#[tokio::test]
+async fn powered_adapter_is_on_1107() {
+    let fake = Fake::new("on", "yes");
+    let st = fake.hub().refresh().await;
+    assert!(st.adapter_on, "{:?}", st.error);
+    assert_eq!(json(&st)["adapter_state"], "on");
+    assert_eq!(st.error, None);
+}
+
+#[tokio::test]
+async fn blocked_adapter_says_how_to_unblock_1107() {
+    let fake = Fake::new("blocked", "blocked");
+    let hub = fake.hub();
+    let st = hub.refresh().await;
+    assert!(!st.adapter_on);
+    assert_eq!(json(&st)["adapter_state"], "blocked");
+    assert!(
+        st.error.as_deref().is_some_and(|e| e.contains(UNBLOCK)),
+        "{:?}",
+        st.error
+    );
+    for refused in [
+        message(hub.scan(true).await),
+        message(hub.pair(MAC).await),
+        message(hub.connect(MAC).await),
+    ] {
+        assert!(refused.contains(UNBLOCK), "{refused}");
+        assert!(!refused.starts_with("autre:"), "{refused}");
+    }
+    assert!(!fake.commands().contains("scan on"));
+}
+
+#[tokio::test]
+async fn missing_adapter_is_absent_1107() {
+    let fake = Fake::new("absent", "no");
+    fake.set("no-adapter", "");
+    let hub = fake.hub();
+    let st = hub.refresh().await;
+    assert_eq!(json(&st)["adapter_state"], "absent");
+    assert!(st.error.is_some());
+    let refused = message(hub.scan(true).await);
+    assert!(refused.contains("No Bluetooth adapter"), "{refused}");
+}
+
+#[tokio::test]
+async fn silent_bluetoothd_is_unknown_1107() {
+    let fake = Fake::new("daemon", "no");
+    fake.set("no-daemon", "");
+    let st = fake.hub().refresh().await;
+    assert_eq!(json(&st)["adapter_state"], "unknown");
+    assert!(
+        st.error
+            .as_deref()
+            .is_some_and(|e| e.contains("bluetoothd")),
+        "{:?}",
+        st.error
+    );
+}
+
+#[tokio::test]
+async fn bluez_without_power_state_line_1107() {
+    let fake = Fake::new("old", "no");
+    fake.set("old-bluez", "");
+    let hub = fake.hub();
+    assert_eq!(json(&hub.refresh().await)["adapter_state"], "off");
+    fake.set("power.state", "yes");
+    assert_eq!(json(&hub.refresh().await)["adapter_state"], "on");
+}
+
+#[tokio::test]
+async fn scan_allume_adaptateur_avant_scan_542() {
+    // adapter starts OFF (RPi fresh boot)
+    let fake = Fake::new("off", "no");
+    let hub = fake.hub();
+    let st = hub.refresh().await;
+    assert!(!st.adapter_on, "mock must start powered off");
+    assert_eq!(json(&st)["adapter_state"], "off");
+    assert_eq!(st.error, None);
+    // scan must power the adapter on first, then discover
+    let st = ok(hub.scan(true).await);
+    assert!(
+        st.adapter_on,
+        "scan must power the adapter on: {:?}",
+        st.error
+    );
+    let log = fake.commands();
+    let i_on = log.find("power on").expect("power on sent");
+    let i_scan = log.find("scan on").expect("scan on sent");
+    assert!(i_on < i_scan, "power on must precede scan on:\n{log}");
+    // pair also powers the adapter on (reset state to off first)
+    fake.set("power.state", "no");
+    std::fs::remove_file(fake.dir.join("cmds.log")).unwrap();
+    ok(hub.pair(MAC).await);
+    let log = fake.commands();
+    let i_on = log.find("power on").expect("power on sent");
+    let i_pair = log.find("pair 58:4C:9A:01:02:03").expect("pair sent");
+    assert!(i_on < i_pair, "power on must precede pair:\n{log}");
+}
+
+#[tokio::test]
+async fn scan_reads_coloured_events_1107() {
+    let fake = Fake::new("events", "yes");
+    let st = ok(fake.hub().scan(true).await);
+    let found: Vec<(&str, &str)> = st
+        .found
+        .iter()
+        .map(|d| (d.mac.as_str(), d.name.as_str()))
+        .collect();
+    // a property change is not a name
+    assert_eq!(
+        found,
+        [(MAC, "Eris Sub 8BT"), ("AA:BB:CC:DD:EE:FF", "")],
+        "{:?}",
+        st.log
+    );
+}
+
+#[tokio::test]
+async fn scan_ignore_erreur_enregistrement_agent_542() {
+    // even with the adapter on, "Failed to register agent object" (another
+    // client holding the agent slot) must not fail the scan — the agent is
+    // only needed for pairing, not discovery
+    let fake = Fake::new("agent", "yes");
+    fake.set("agent-broken", "");
+    let st = ok(fake.hub().scan(true).await);
+    assert!(
+        st.found.iter().any(|d| d.name == "Eris Sub 8BT"),
+        "{:?}",
+        st.found
+    );
+}
+
+#[tokio::test]
+async fn scan_erreur_claire_si_power_on_bloque_542() {
+    let fake = Fake::new("stuck", "no");
+    fake.set("stuck", ""); // power on has no effect
+    let refused = message(fake.hub().scan(true).await);
+    assert!(refused.contains("stays off"), "{refused}");
+    assert!(!refused.starts_with("autre:"), "{refused}");
+}
+
+#[test]
+fn mock_executable_sans_etxtbsy_549() {
+    // write+rename+exec in a tight loop: on overlayfs a still-closing
+    // write FD makes spawn fail with ETXTBSY ("Text file busy") — the
+    // sync_all-before-rename in write_executable_mock prevents it (#549).
+    let dir = std::env::temp_dir().join(format!("auris-bt-etxtbsy-{}-549", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let bin = dir.join("bluetoothctl-mock");
+    for _ in 0..20 {
+        write_executable_mock(
+            &bin,
+            "#!/bin/sh
+echo ok
+",
+        );
+        let out = std::process::Command::new(&bin)
+            .output()
+            .unwrap_or_else(|e| panic!("spawn du mock: {e}"));
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ok");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -45,8 +320,7 @@ done
 /// overlayfs (ubuntu CI runner) a just-renamed file can still report
 /// ETXTBSY ("Text file busy", os error 26) under parallel test load
 /// (#542/#549 CI flakes).
-#[cfg(not(windows))]
-fn write_executable_mock(bin: &std::path::Path, script: &str) {
+fn write_executable_mock(bin: &Path, script: &str) {
     use std::io::Write as _;
     use std::sync::atomic::{AtomicUsize, Ordering};
     static SEQ: AtomicUsize = AtomicUsize::new(0);
@@ -84,171 +358,4 @@ fn write_executable_mock(bin: &std::path::Path, script: &str) {
         "mock {bin:?} still ETXTBSY after 100 tries: {}",
         last.unwrap()
     );
-}
-
-#[cfg(not(windows))]
-fn write_stateful_mock(dir: &std::path::Path) -> std::path::PathBuf {
-    std::fs::create_dir_all(dir).unwrap();
-    let bin = dir.join("bluetoothctl-mock");
-    // Stateful mock: power state in $DIR/power.state, received commands in
-    // $DIR/cmds.log; $DIR/stuck = `power on` has no effect,
-    // $DIR/agent-broken = agent registration always fails.
-    let script = r#"#!/bin/sh
-DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-ST="$DIR/power.state"
-LOG="$DIR/cmds.log"
-[ -f "$ST" ] || echo no > "$ST"
-while IFS= read -r line; do
-  printf '%s\n' "$line" >> "$LOG"
-  case "$line" in
-    version*) echo "bluetoothctl: 5.66" ;;
-    "power show")
-      if [ "$(cat "$ST")" = yes ]; then
-        printf 'Controller 00:11:22:33:44:55 (public)\n\tPowered: yes\n'
-      else
-        printf 'Controller 00:11:22:33:44:55 (public)\n\tPowered: no\n'
-      fi ;;
-    "power on")
-      if [ -f "$DIR/stuck" ]; then
-        echo "Failed to change power on: org.bluez.Error.Failed"
-      else
-        echo yes > "$ST"
-        echo "Changing power on succeeded"
-      fi ;;
-    "power off") echo no > "$ST"; echo "Changing power off succeeded" ;;
-    "agent on"|default-agent)
-      if [ -f "$DIR/agent-broken" ] || [ "$(cat "$ST")" != yes ]; then
-        echo "Failed to register agent object"
-      elif [ "$line" = "agent on" ]; then
-        echo "Agent registered"
-      else
-        echo "Default agent request successful"
-      fi ;;
-    "scan on")
-      if [ "$(cat "$ST")" = yes ]; then
-        printf '[NEW] Device 58:4C:9A:01:02:03 Eris Sub 8BT\nDiscovery started\n'
-      else
-        echo "Failed to start discovery: org.bluez.Error.Failed"
-      fi ;;
-    "scan off") echo "Discovery stopped" ;;
-    devices) printf 'Device 58:4C:9A:01:02:03 Eris Sub 8BT\n' ;;
-    "info "*) printf 'Device 58:4C:9A:01:02:03 (public)\n\tName: Eris Sub 8BT\n\tPaired: yes\n\tTrusted: yes\n\tConnected: no\n\tUUID: Audio Sink        (0000110b-0000-1000-8000-00805f9b34fb)\n' ;;
-    "pair "*)
-      if [ "$(cat "$ST")" = yes ]; then echo "Pairing successful"; else echo "Failed to pair: org.bluez.Error.Failed"; fi ;;
-    "connect "*) echo "Connection: Successful" ;;
-    quit) break ;;
-    *) : ;;
-  esac
-done
-"#;
-    write_executable_mock(&bin, script);
-    bin
-}
-
-#[cfg(not(windows))]
-#[test]
-fn mock_executable_sans_etxtbsy_549() {
-    // write+rename+exec in a tight loop: on overlayfs a still-closing
-    // write FD makes spawn fail with ETXTBSY ("Text file busy") — the
-    // sync_all-before-rename in write_executable_mock prevents it (#549).
-    let dir = std::env::temp_dir().join(format!("auris-bt-etxtbsy-{}-549", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let bin = dir.join("bluetoothctl-mock");
-    for _ in 0..20 {
-        write_executable_mock(
-            &bin,
-            "#!/bin/sh
-echo ok
-",
-        );
-        let out = std::process::Command::new(&bin)
-            .output()
-            .unwrap_or_else(|e| panic!("spawn du mock: {e}"));
-        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ok");
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[cfg(not(windows))]
-#[tokio::test]
-async fn scan_allume_adaptateur_avant_scan_542() {
-    let dir = std::env::temp_dir().join(format!("auris-bt-off-{}-542", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let bin = write_stateful_mock(&dir);
-    let hub = BluetoothHub::with_bin_window(bin.to_str().unwrap(), Duration::from_millis(50));
-    // adapter starts OFF (RPi fresh boot)
-    let st = hub.refresh().await;
-    assert!(st.available, "{:?}", st.error);
-    assert!(!st.adapter_on, "mock must start powered off");
-    // scan must power the adapter on first, then discover
-    // unwrap_or_else: ApiError has no Debug impl (Display only, via AurisError)
-    let st = hub
-        .scan(true)
-        .await
-        .unwrap_or_else(|e| panic!("scan must succeed once powered on: {}", e.0));
-    assert!(
-        st.adapter_on,
-        "scan must power the adapter on: {:?}",
-        st.error
-    );
-    assert!(
-        st.found.iter().any(|d| d.name == "Eris Sub 8BT"),
-        "found: {:?}",
-        st.found
-    );
-    let log = std::fs::read_to_string(dir.join("cmds.log")).unwrap();
-    let i_on = log.find("power on").expect("power on sent");
-    let i_scan = log.find("scan on").expect("scan on sent");
-    assert!(i_on < i_scan, "power on must precede scan on:\n{log}");
-    // pair also powers the adapter on (reset state to off first)
-    std::fs::write(dir.join("power.state"), "no").unwrap();
-    std::fs::remove_file(dir.join("cmds.log")).unwrap();
-    assert!(hub.pair("58:4C:9A:01:02:03").await.is_ok());
-    let log = std::fs::read_to_string(dir.join("cmds.log")).unwrap();
-    let i_on = log.find("power on").expect("power on sent");
-    let i_pair = log.find("pair 58:4C:9A:01:02:03").expect("pair sent");
-    assert!(i_on < i_pair, "power on must precede pair:\n{log}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[cfg(not(windows))]
-#[tokio::test]
-async fn scan_ignore_erreur_enregistrement_agent_542() {
-    // even with the adapter on, "Failed to register agent object" (another
-    // client holding the agent slot) must not fail the scan — the agent is
-    // only needed for pairing, not discovery
-    let dir = std::env::temp_dir().join(format!("auris-bt-agent-{}-542", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let bin = write_stateful_mock(&dir);
-    std::fs::write(dir.join("power.state"), "yes").unwrap();
-    std::fs::write(dir.join("agent-broken"), "").unwrap();
-    let hub = BluetoothHub::with_bin_window(bin.to_str().unwrap(), Duration::from_millis(50));
-    let st = hub
-        .scan(true)
-        .await
-        .unwrap_or_else(|e| panic!("scan must ignore agent registration errors: {}", e.0));
-    assert!(
-        st.found.iter().any(|d| d.name == "Eris Sub 8BT"),
-        "{:?}",
-        st.found
-    );
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[cfg(not(windows))]
-#[tokio::test]
-async fn scan_erreur_claire_si_power_on_bloque_542() {
-    let dir = std::env::temp_dir().join(format!("auris-bt-stuck-{}-542", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let bin = write_stateful_mock(&dir);
-    std::fs::write(dir.join("stuck"), "").unwrap(); // power on has no effect
-    let hub = BluetoothHub::with_bin_window(bin.to_str().unwrap(), Duration::from_millis(50));
-    let e = hub
-        .scan(true)
-        .await
-        .expect_err("scan must fail when the adapter cannot be powered on");
-    let msg = e.0.to_string(); // ApiError: no Debug, Display via AurisError
-    assert!(msg.contains("adaptateur"), "{msg}");
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -2,6 +2,26 @@
 
 use auris_core::AudioDeviceInfo;
 
+/// Removes what `bluetoothctl` writes for a terminal even into a pipe: colour
+/// and erase sequences, and `\r`, which starts a new line over the prompt.
+pub(crate) fn clean(out: &str) -> String {
+    let mut text = String::with_capacity(out.len());
+    let mut chars = out.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            // `ESC [ parameters letter`
+            '\x1b' if chars.next() == Some('[') => {
+                chars.find(|c| ('@'..='~').contains(c));
+            }
+            '\r' => text.push('\n'),
+            '\n' | '\t' => text.push(c),
+            c if c.is_control() => {}
+            c => text.push(c),
+        }
+    }
+    text
+}
+
 pub(crate) fn is_mac(s: &str) -> bool {
     let t = s.trim();
     t.len() == 17
@@ -86,31 +106,25 @@ pub(crate) fn parse_found(out: &str) -> Vec<(String, String)> {
             }
             continue;
         }
-        if !(l.starts_with("[NEW]") || l.starts_with("[CHG]")) {
-            continue;
-        }
-        let rest = l
-            .strip_prefix("[NEW]")
-            .or_else(|| l.strip_prefix("[CHG]"))
-            .unwrap_or(l)
-            .trim_start();
-        if let Some(rest) = rest.strip_prefix("Device ") {
+        // `[NEW]` ends with the name, `[CHG]` with a property and its value
+        let (new, rest) = match (l.strip_prefix("[NEW]"), l.strip_prefix("[CHG]")) {
+            (Some(rest), _) => (true, rest),
+            (_, Some(rest)) => (false, rest),
+            _ => continue,
+        };
+        if let Some(rest) = rest.trim_start().strip_prefix("Device ") {
             let mut it = rest.splitn(2, ' ');
             if let (Some(mac), Some(tail)) = (it.next(), it.next()) {
                 if !is_mac(mac) {
                     continue;
                 }
-                if let Some(name) = tail.strip_prefix("Name:") {
-                    if !names.contains_key(mac) {
-                        order.push(mac.to_string());
-                    }
-                    names.insert(mac.to_string(), name.trim().to_string());
-                } else if !tail.trim().is_empty() && !names.contains_key(mac) {
-                    order.push(mac.to_string());
-                    names.insert(mac.to_string(), tail.trim().to_string());
-                } else if !names.contains_key(mac) {
+                if !names.contains_key(mac) {
                     order.push(mac.to_string());
                     names.insert(mac.to_string(), String::new());
+                }
+                let name = tail.strip_prefix("Name:").or_else(|| new.then_some(tail));
+                if let Some(name) = name {
+                    names.insert(mac.to_string(), name.trim().to_string());
                 }
             }
         }
@@ -183,14 +197,11 @@ pub(crate) fn resolve_output_name(
     None
 }
 
+/// The number of the `Version 5.82` line, empty when `version` did not run.
 pub(crate) fn parse_version_line(out: &str) -> String {
     out.lines()
-        .find_map(|l| {
-            l.split_whitespace()
-                .find(|w| w.chars().any(|c| c.is_ascii_digit()))
-        })
-        .unwrap_or("")
-        .to_string()
+        .find_map(|l| l.trim().strip_prefix("Version "))
+        .map_or_else(String::new, |v| v.trim().to_string())
 }
 
 #[cfg(test)]
@@ -207,6 +218,18 @@ mod tests {
             max_channels: 2,
             is_bluetooth: bt,
         }
+    }
+
+    /// Captured from bluez 5.82 driven through a pipe.
+    #[test]
+    fn clean_real_bluez_output_1107() {
+        let raw = "Waiting to connect to bluetoothd...\r\x1b[19P\x1b[0;94m[bluetoothctl]> \x1b[0mversion\nVersion 5.82\n\x1b[0;94m[bluetoothctl]> \x1b[0m\r\x1b[K";
+        let text = clean(raw);
+        assert!(!text.contains(['\x1b', '\r']), "{text:?}");
+        assert_eq!(parse_version_line(&text), "5.82");
+        assert_eq!(parse_version_line("Waiting to connect...\n"), "");
+        let event = clean("\r\x1b[K[\x1b[0;92mNEW\x1b[0m] Device 58:4C:9A:01:02:03 Eris\n");
+        assert_eq!(parse_found(&event)[0].1, "Eris");
     }
 
     #[test]
