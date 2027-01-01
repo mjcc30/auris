@@ -1,5 +1,6 @@
 import { Icon } from "../Icon";
 import { api, type Album, type HistoryTrack, type PlayerState, type Source, type SourceHealth, type Track } from "../api";
+import { rememberName } from "../browseNames";
 import { CoverFlow, type CoverFlowItem } from "../components/CoverFlow";
 import { FlowButton } from "../components/FlowButton";
 import { uniqueAlbums } from "../coverflow";
@@ -53,7 +54,7 @@ function EditorialRail({ uri, title, onOpen }: { uri: string; title: string; onO
       {items.slice(0, 14).map((e) => (
         <FacetCard key={e.uri} coverUrl={`/api/browse/cover?uri=${encodeURIComponent(e.uri)}`} icon={e.is_dir ? "folder" : "note"} title={e.name}
           sub={e.is_dir ? t("Dossier") : t("Article")}
-          onClick={() => onOpen(e.uri)} />
+          onClick={() => { rememberName(e.uri, e.name); onOpen(e.uri); }} />
       ))}
     </Rail>
   );

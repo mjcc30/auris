@@ -4,6 +4,13 @@
 // BROWSE_MOCK est mutable (suppressions/ajouts simulés) : les importeurs
 // partagent le même objet, resetBrowseMock() le restaure après un reset.
 
+// #1135: tracks named as Qobuz names them, "N. Artist — Title (mm:ss)", with their tags.
+const flac = { kind: "flac", sample_rate: 96000, bits: 24, channels: 2 };
+const qobuzTrack = (id, number, artist, title, album, secs) => ({
+  name: `${number}. ${artist} — ${title} (${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")})`,
+  uri: `src://mock-qobuz/track/${id}`, is_dir: false, size: null, format: flac, is_audio: true,
+  meta: { title, artist, album, duration_secs: secs, track_number: number, year: null, external_url: null },
+});
 // #1138: a long Deezer list, to see that pictures are asked as they come on screen.
 const deezerTracks = Array.from({ length: 100 }, (_, i) => ({
   name: `Artist ${i % 7} — Song ${i + 1}`,
@@ -12,6 +19,20 @@ const deezerTracks = Array.from({ length: 100 }, (_, i) => ({
 }));
 
 export const BROWSE_MOCK = {
+  "src://mock-qobuz/discover/best-sellers/": [
+    { name: "Thriller (Remaster) — Michael Jackson", uri: "src://mock-qobuz/album/b0cksdkfprljb", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Grands voyages — Qobuz", uri: "src://mock-qobuz/playlist/900003", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-qobuz/album/b0cksdkfprljb": [
+    qobuzTrack(31, 1, "Michael Jackson", "Wanna Be Startin' Somethin'", "Thriller (Remaster)", 362),
+    qobuzTrack(32, 2, "Michael Jackson", "Baby Be Mine", "Thriller (Remaster)", 260),
+    qobuzTrack(33, 3, "Michael Jackson", "P.Y.T. (Pretty Young Thing) (Démo originale inédite, version longue)", "Thriller (Remaster)", 238),
+  ],
+  "src://mock-qobuz/playlist/900003": [
+    qobuzTrack(41, 1, "Melanie De Biasio", "Your Freedom Is the End of Me", "Blackened Cities", 230),
+    qobuzTrack(42, 2, "Rhiannon Giddens & Francesco Turrisi", "Avalon", "They're Calling Me Home", 256),
+    qobuzTrack(43, 3, "Led Zeppelin", "Whole Lotta Love (Remaster)", "Led Zeppelin II", 334),
+  ],
   "src://mock-deezer/": [
     { name: "Top titres — Deezer", uri: "src://mock-deezer/playlist/100", is_dir: true, size: null, format: null, is_audio: false },
     { name: "Top albums", uri: "src://mock-deezer/albums", is_dir: true, size: null, format: null, is_audio: false },

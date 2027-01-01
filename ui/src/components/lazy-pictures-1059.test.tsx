@@ -10,7 +10,7 @@ import { SmartImg } from "./SmartImg";
 const folder: BrowseEntry = { name: "Folder", uri: "src://s/Folder/", is_dir: true, size: null, format: null, is_audio: false };
 const item = {
   entry: folder, playing: false, allRoot: false, remoteCovers: false, icon: "folder", dot: "", label: "",
-  handlers: createRef<never>(), locale: {}, folderCovers: true,
+  handlers: createRef<never>(), locale: {}, folderCovers: true, tracks: { manyArtists: false, album: null },
 };
 const PICTURES = [
   ["SmartImg", <SmartImg local="/cover.jpg" icon="note" />],

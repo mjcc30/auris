@@ -1,5 +1,6 @@
 import { Icon } from "../Icon";
 import { api, fmtTime, type PlaylistDetail, type SearchResults, type Track } from "../api";
+import { rememberName } from "../browseNames";
 import { BrowseBtn, FavHeart } from "../components/FavHeart";
 import { SmartImg } from "../components/SmartImg";
 import { TrackTable } from "../components/TrackTable";
@@ -216,7 +217,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
               <h2>{t("Sources externes")} ({results.sources.total})</h2>
               <table className="tracks"><tbody>
                 {results.sources.items.map((e, i, list) => (
-                  <tr key={e.uri} {...playingProps(i === playingRow(list.map((x) => x.uri), current), "link")} onClick={() => e.is_audio ? playUri(e.uri, e.name) : openSource(e.uri)}>
+                  <tr key={e.uri} {...playingProps(i === playingRow(list.map((x) => x.uri), current), "link")} onClick={() => { if (e.is_audio) playUri(e.uri, e.name); else { rememberName(e.uri, e.name); openSource(e.uri); } }}>
                     <td><Icon name={e.is_dir ? "folder" : "note"} size={16} /> {e.name}</td>
                     <td className="meta">{e.is_dir ? "" : e.format?.kind === "pcm" ? `${e.format.bits} bits / ${Math.round((e.format.sample_rate ?? 0) / 1000)} kHz` : t("Piste")}</td>
                     <td>{archiveItemId(e.uri) && (

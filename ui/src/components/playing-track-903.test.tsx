@@ -55,7 +55,7 @@ describe("TrackTable (library, album, artist, playlist, favorites, search)", () 
 
 describe("Browse rows and cards", () => {
   const entry: BrowseEntry = { name: "Song.flac", uri: a.uri, is_dir: false, size: 1, format: null, is_audio: true };
-  const props = { entry, allRoot: false, remoteCovers: false, icon: "server", dot: "", label: "", handlers: { current: { open: () => {}, menu: () => {} } }, locale: {}, folderCovers: true };
+  const props = { entry, allRoot: false, remoteCovers: false, icon: "server", dot: "", label: "", handlers: { current: { open: () => {}, menu: () => {} } }, locale: {}, folderCovers: true, tracks: { manyArtists: false, album: null } };
 
   it("marks the row and the card", () => {
     expect(marked(renderToStaticMarkup(<BrowseRow {...props} playing />))).toHaveLength(1);

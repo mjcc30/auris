@@ -7,6 +7,7 @@ import { localeDict, t } from "../i18n";
 import { playingRow, type NowPlaying } from "../nowPlaying";
 import { dotClassOf } from "../sourcehealth";
 import { breadcrumbCrumbs, crumbDepth, pushCrumbSeg } from "../breadcrumb";
+import { albumName, pageTracks, targetPath } from "../browseNames";
 import { allSourcesEntries, archiveItemId, autoListView, groupRootEntries, hasFolderCovers, hasRemoteCovers, isArchiveItemUri, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
 import { useCached, useSayError } from "../pageCache";
 import { withFormatQuery } from "../searchSort";
@@ -59,6 +60,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const folder = useCached(rootUri ? api.browse : null, curUri);
   useSayError(say, folder);
   const entries = allRoot ? rootEntries : folder.data ?? NO_ENTRIES;
+  // #1135: what the tracks share, for their short names and for the path
+  const tracks = useMemo(() => pageTracks(entries), [entries]);
   const loading = !!rootUri && !folder.data && !folder.error;
   const pageOf = (uri: string) => `browse/${uri}`;
   usePlace(pageOf(curUri), !loading);
@@ -78,16 +81,9 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     const slash = rest.indexOf("/");
     const tid = slash < 0 ? rest : rest.slice(0, slash);
     if (tid !== id) { onBrowseTargetDone(); return; }
-    const rel = slash < 0 ? "" : rest.slice(slash + 1);
-    const names = rel.split("/").filter(Boolean);
-    let cur = `src://${tid}`;
-    entryDepth.current = names.length;
-    setPath(names.map((n, i) => {
-      cur += `/${n}`;
-      let name = n;
-      try { name = decodeURIComponent(n); } catch { /* gardé tel quel */ }
-      return { name, uri: i === names.length - 1 ? browseTarget : `${cur}/` };
-    }));
+    const down = targetPath(browseTarget, sources.find((s) => s.id === tid)?.kind);
+    entryDepth.current = down.length;
+    setPath(down);
     onBrowseTargetDone();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [browseTarget]);
@@ -191,7 +187,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   handlers.current = { open: openEntry, menu: openMenu };
   const playing = entries[playingRow(entries.map((e) => e.uri), current)];
   const itemProps = (e: BrowseEntry) => ({
-    entry: e, playing: e === playing, allRoot, remoteCovers, folderCovers, handlers, locale: localeDict(),
+    entry: e, playing: e === playing, allRoot, remoteCovers, folderCovers, tracks, handlers, locale: localeDict(),
     icon: allRoot ? iconFor(e) : "", dot: dotFor(e), label: allRoot ? labelFor(e) : "",
   });
   const cardEl = (e: BrowseEntry) => <BrowseCard key={e.uri} {...itemProps(e)} />;
@@ -208,7 +204,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
             rootLabel: t("Toutes les sources"),
             sourceLabel: allRoot ? null : rootName,
             sourceIcon: allRoot ? null : source ? kindIconName(source.kind) : "server",
-            path,
+            path: path.map((seg, i) => (i === path.length - 1 ? { ...seg, name: albumName(seg, tracks.album) } : seg)),
           }).map((c, i) => (
             <span key={c.id}>
               {i > 0 && <span className="crumb-sep">›</span>}
