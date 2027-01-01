@@ -11,6 +11,7 @@ use auris_core::MutexExt;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 use crate::files::{self, LOCK, Lock, SQLITE as FILE, SQLITE_LOG, file_error, lock};
+use crate::sled::available_bytes;
 use crate::{Change, Result, Store, StoreError, View};
 
 mod access;
@@ -156,8 +157,8 @@ impl Store for SqliteStore {
 
     fn check_room(&self, bytes: u64) -> Result<()> {
         let needed = bytes.max(self.min_free_bytes);
-        // unknown: the changes will tell
-        let free = fs2::available_space(&self.dir).unwrap_or(u64::MAX);
+        // a scan asks for each file; unknown: the changes will tell
+        let free = available_bytes(&self.dir).unwrap_or(u64::MAX);
         if free >= needed {
             return Ok(());
         }
