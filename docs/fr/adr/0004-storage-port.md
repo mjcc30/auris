@@ -44,15 +44,21 @@ SQLite soit la valeur par défaut. Elle a lieu au démarrage qui trouve une
 bibliothèque `sled` et pas de `library.sqlite`.
 
 - **L'ancien dossier ne change jamais.** `sled` écrit dans son dossier dès qu'il
-  l'ouvre : c'est une copie qui est lue. L'ancien dossier est verrouillé jusqu'à la
-  fin, et conservé.
+  l'ouvre : c'est une copie qui est lue. L'ancien dossier est conservé, et verrouillé
+  tant qu'Auris tourne : un second Auris est refusé, même plus ancien ou sans la
+  variable.
 - **Tout ou rien.** Tout est fait dans `library-convert`, les données de
   l'utilisateur d'abord, puis relu et comparé. La dernière étape renomme un fichier
   complet et synchronisé. Après un arrêt à n'importe quel moment, le démarrage
   suivant recommence.
 - **Pas assez de place, ou une erreur** : Auris le dit dans le journal, continue avec
   `sled` et réessaie au démarrage suivant. Il faut trois fois la taille de l'ancien
-  dossier, plus 64 Mo.
+  dossier, plus 64 Mo. De même sans ancienne bibliothèque, si SQLite ne peut pas
+  créer son fichier.
+- **Un disque qui refuse les verrous de SQLite**, comme un partage SMB à la création
+  du fichier : une seule connexion, sans ces verrous, seulement si `library.lock` est
+  vraiment verrouillé, et un avertissement. Un disque sans aucun verrou : Auris reste
+  sur `sled`.
 - **Plusieurs enregistrements d'une même adresse** deviennent celui auquel l'adresse
   mène. Tout ce que nomment les données de l'utilisateur le suit.
 - **Un enregistrement endommagé** garde son identifiant, son adresse et sa place dans
