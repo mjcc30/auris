@@ -441,7 +441,7 @@ async function handleApi(req, res, url) {
   // #872 : idem pour la sonde Spotify (src://mock-sp/…)
   if (req.method === "GET" && path === "/api/browse/cover") {
     const coverUri = url.searchParams.get("uri") ?? "";
-    if (coverUri.startsWith("src://mock-qobuz/") || coverUri.startsWith("src://mock-sp/")) {
+    if (coverUri.startsWith("src://mock-qobuz/") || coverUri.startsWith("src://mock-sp/") || /^src:\/\/mock-deezer\/track\/(?!3$)\d+$/.test(coverUri)) { // #1138: track 3 has no picture
       res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=3600" });
       return res.end(PNG_1PX);
     }

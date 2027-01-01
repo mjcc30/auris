@@ -34,8 +34,8 @@
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
 .crumb-btn:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
-.crumb-btn:disabled { opacity: 0.35; cursor: default; }
-.crumb-btn:disabled:hover { background: none; color: var(--text-dim); }
+.crumb-btn:disabled { color: var(--text); cursor: default; } /* #1135: where one is, readable */
+.crumb-btn:disabled:hover { background: none; }
 .crumb-sep { color: var(--text-dim); }
 
 /* ---------- Parcourir : lignes ---------- */
@@ -50,3 +50,5 @@
 .row-ico { color: var(--text-dim); display: inline-flex; }
 .browse-row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .browse-row .meta { color: var(--text-dim); font-size: 12px; white-space: nowrap; }
+.row-text { display: contents; }
+.row-artist { display: inline-block; max-width: 240px; margin-right: 8px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }

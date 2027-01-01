@@ -187,4 +187,13 @@
   .seek span { flex: 0 0 auto; min-width: 0; padding: 0 2px; font-size: 10px; white-space: nowrap; }
   .seek input[type="range"] { flex: 1 1 auto; min-width: 0; }
 
+  /* #1135: a Browse name keeps the first line; artist, format and duration go below */
+  .row-text { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 4px; }
+  .entry-row .meta { display: flex; flex-wrap: wrap; align-items: center; row-gap: 4px; }
+  .entry-row .meta:empty { display: none; }
+  .cover .fmt-badge { max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; }
+  /* the folder one is in, last of the path, is not cut off */
+  .crumb { flex-wrap: wrap; }
+  .crumb-btn { white-space: normal; text-align: left; }
+
 }

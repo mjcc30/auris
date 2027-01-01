@@ -7,7 +7,8 @@ import { localeDict, t } from "../i18n";
 import { playingRow, type NowPlaying } from "../nowPlaying";
 import { dotClassOf } from "../sourcehealth";
 import { breadcrumbCrumbs, crumbDepth, pushCrumbSeg } from "../breadcrumb";
-import { allSourcesEntries, archiveItemId, autoListView, groupRootEntries, hasRemoteCovers, isArchiveItemUri, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
+import { albumName, pageTracks, targetPath } from "../browseNames";
+import { allSourcesEntries, archiveItemId, autoListView, groupRootEntries, hasFolderCovers, hasRemoteCovers, isArchiveItemUri, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
 import { useCached, useSayError } from "../pageCache";
 import { withFormatQuery } from "../searchSort";
 import { forgetPlace, LongList, useKept, usePlace } from "../usePlace";
@@ -59,6 +60,8 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   const folder = useCached(rootUri ? api.browse : null, curUri);
   useSayError(say, folder);
   const entries = allRoot ? rootEntries : folder.data ?? NO_ENTRIES;
+  // #1135: what the tracks share, for their short names and for the path
+  const tracks = useMemo(() => pageTracks(entries), [entries]);
   const loading = !!rootUri && !folder.data && !folder.error;
   const pageOf = (uri: string) => `browse/${uri}`;
   usePlace(pageOf(curUri), !loading);
@@ -78,16 +81,9 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
     const slash = rest.indexOf("/");
     const tid = slash < 0 ? rest : rest.slice(0, slash);
     if (tid !== id) { onBrowseTargetDone(); return; }
-    const rel = slash < 0 ? "" : rest.slice(slash + 1);
-    const names = rel.split("/").filter(Boolean);
-    let cur = `src://${tid}`;
-    entryDepth.current = names.length;
-    setPath(names.map((n, i) => {
-      cur += `/${n}`;
-      let name = n;
-      try { name = decodeURIComponent(n); } catch { /* gardé tel quel */ }
-      return { name, uri: i === names.length - 1 ? browseTarget : `${cur}/` };
-    }));
+    const down = targetPath(browseTarget, sources.find((s) => s.id === tid)?.kind);
+    entryDepth.current = down.length;
+    setPath(down);
     onBrowseTargetDone();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [browseTarget]);
@@ -106,6 +102,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   // #510 : source avec pochettes distantes (cover_url) -> les pistes et
   // articles affichent leur image via /api/browse/cover, repli icône si 404.
   const remoteCovers = !!source && hasRemoteCovers(source.kind);
+  const folderCovers = !source || hasFolderCovers(source.kind);
   const upnpDev = upnpDevs.find((d) => id?.startsWith(`upnp://${d.location}`));
   const rootName = allRoot ? t("Toutes les sources") : source?.name ?? upnpDev?.friendly_name ?? t("UPnP/DLNA");
   const srcById = new Map(sources.map((s) => [s.id, s]));
@@ -190,7 +187,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   handlers.current = { open: openEntry, menu: openMenu };
   const playing = entries[playingRow(entries.map((e) => e.uri), current)];
   const itemProps = (e: BrowseEntry) => ({
-    entry: e, playing: e === playing, allRoot, remoteCovers, handlers, locale: localeDict(),
+    entry: e, playing: e === playing, allRoot, remoteCovers, folderCovers, tracks, handlers, locale: localeDict(),
     icon: allRoot ? iconFor(e) : "", dot: dotFor(e), label: allRoot ? labelFor(e) : "",
   });
   const cardEl = (e: BrowseEntry) => <BrowseCard key={e.uri} {...itemProps(e)} />;
@@ -207,7 +204,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
             rootLabel: t("Toutes les sources"),
             sourceLabel: allRoot ? null : rootName,
             sourceIcon: allRoot ? null : source ? kindIconName(source.kind) : "server",
-            path,
+            path: path.map((seg, i) => (i === path.length - 1 ? { ...seg, name: albumName(seg, tracks.album) } : seg)),
           }).map((c, i) => (
             <span key={c.id}>
               {i > 0 && <span className="crumb-sep">›</span>}
@@ -291,7 +288,6 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
                 <div className="ctx-item" onClick={() => { playUri(menu.entry.uri, menu.entry.name); closeMenu(); }}><Icon name="play" size={16} filled /> Lire maintenant</div>
                 <div className="ctx-item" onClick={() => { act(() => api.queueAddNext(menu.entry.uri, menu.entry.name), " lira juste après la piste en cours"); closeMenu(); }}><Icon name="next" size={16} /> Lire ensuite</div>
                 <div className="ctx-item" onClick={() => { act(() => api.queueAdd(menu.entry.uri, menu.entry.name), "Ajouté à la file d'attente"); closeMenu(); }}><Icon name="plus" size={16} /> Ajouter à la file d'attente</div>
-                <div className="ctx-item" onClick={() => { act(async () => { await api.clearQueue(); await api.play(menu.entry.uri, menu.entry.name); }, "File vidée, lecture lancée"); closeMenu(); }}><Icon name="queue" size={16} /> Vider la file et lire</div>
                 <div className="ctx-item" onClick={() => openPlaylistsSub(menu.entry)}><Icon name="playlist" size={16} /> Ajouter à une playlist…</div>
                 {archiveItemId(menu.entry.uri) && (
                   <div className="ctx-item" onClick={() => { window.open(`https://archive.org/details/${archiveItemId(menu.entry.uri)}`, "_blank", "noopener"); closeMenu(); }}><Icon name="globe" size={16} /> {t("Ouvrir dans archive.org")}</div>
