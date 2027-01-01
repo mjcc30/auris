@@ -10,6 +10,7 @@ description = "Bibliotheque musicale: scan des sources, metadonnees, index sled,
 auris-core.workspace = true
 auris-sources.workspace = true
 auris-player.workspace = true
+auris-store.workspace = true
 sled.workspace = true
 fs2.workspace = true
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

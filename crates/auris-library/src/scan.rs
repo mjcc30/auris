@@ -243,7 +243,7 @@ async fn scan_source_blocking(
         st.current = None;
         st.errors
     };
-    relink::begins(&covers.db, &source_id);
+    relink::begins(&covers, &source_id);
     let files: Arc<Mutex<Vec<AudioFile>>> = Arc::default();
     collect_audio(&sources, &source_id, "", 0, &files, &status).await;
     let files = std::mem::take(&mut *files.lock_or_recover());
@@ -309,7 +309,7 @@ async fn scan_source_blocking(
         .await;
     // not earlier: a file that stops the scan leaves others unread
     let read = match answered {
-        true => answers.add(&covers.db, &source_id),
+        true => answers.add(&covers, &source_id),
         false => Ok(()),
     };
     // a restored track can be in a source that is still to be scanned

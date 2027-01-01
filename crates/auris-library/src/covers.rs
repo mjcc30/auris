@@ -9,11 +9,13 @@ use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use auris_core::{AurisError, MutexExt, Result, contain, to_hex, write_atomic};
+use auris_store::{Change, Store};
 use sha2::{Digest, Sha256};
 
 use crate::blobs::Blobs;
 use crate::disk::{Index, Tree};
 use crate::migrate::Counting;
+use crate::store::{change, waiting};
 use crate::{TREE_COVERS, se};
 
 pub(crate) const COVERS_DIR: &str = "library-covers";
@@ -50,6 +52,7 @@ impl CoverPart {
 }
 
 pub(crate) struct CoverStore {
+    pub(crate) store: Arc<dyn Store>,
     pub(crate) db: Index,
     dir: PathBuf,
     /// Created by the first write, see `open`.
@@ -62,28 +65,20 @@ pub(crate) struct CoverStore {
     pub(crate) counting: Mutex<Counting>,
     /// Held while the albums and artists of a track change, see `groups`.
     pub(crate) grouping: Mutex<()>,
-    /// Held from the reading of what the user keeps (favorites, pins, playlists,
-    /// ratings, share links) to its writing: apps send one request per selected
-    /// song, all at once (#1086). `regroup` takes it after `grouping`; nothing
-    /// takes them the other way round.
+    /// Held by a change of what the user keeps, and by `regroup`, which does not
+    /// write through the store yet. Taken after `grouping`.
     pub(crate) keeping: Mutex<()>,
-    /// Held from the reading of the history to its writing on disk: an app back
-    /// online sends its plays all at once.
-    pub(crate) history_writing: Mutex<()>,
-    /// The same for the skips, apart: "next" must not wait for the disk.
-    pub(crate) skips_writing: Mutex<()>,
-    /// The same for the chosen matches, see `match_overrides`.
-    pub(crate) choices_writing: Arc<Mutex<()>>,
     /// Sources of the `config.toml` a restore has put back: the next start reads
     /// it. Taken after `grouping`, see `relink`.
     pub(crate) next_sources: Mutex<HashSet<String>>,
 }
 
 impl CoverStore {
-    pub(crate) fn open(data_dir: &Path, db: &Index) -> Result<Self> {
+    pub(crate) fn open(data_dir: &Path, db: &Index, store: Arc<dyn Store>) -> Result<Self> {
         let dir = data_dir.join(COVERS_DIR);
         std::fs::create_dir_all(&dir)?;
         let store = CoverStore {
+            store,
             db: db.clone(),
             dir,
             refs: OnceLock::new(),
@@ -92,9 +87,6 @@ impl CoverStore {
             counting: Mutex::default(),
             grouping: Mutex::new(()),
             keeping: Mutex::new(()),
-            history_writing: Mutex::new(()),
-            skips_writing: Mutex::new(()),
-            choices_writing: Arc::default(),
             next_sources: Mutex::default(),
         };
         // An index that still has its pictures may be on a full disk, and a
@@ -107,6 +99,15 @@ impl CoverStore {
             store.refs()?;
         }
         Ok(store)
+    }
+
+    /// `store::change`, for who has no `Library`.
+    pub(crate) fn change<T, E: From<AurisError>>(
+        &self,
+        work: impl FnOnce(&mut dyn Change) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        let _keeping = waiting(|| self.keeping.lock_or_recover());
+        change(&*self.store, work)
     }
 
     fn refs(&self) -> Result<&Tree> {

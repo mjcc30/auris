@@ -4,27 +4,16 @@ use std::collections::BTreeMap;
 
 use auris_core::Result;
 
-use crate::{Library, TREE_RATINGS, se};
+use crate::Library;
 
 impl Library {
     /// Every rating, for the serializers and the backup.
     pub fn ratings(&self) -> BTreeMap<String, u8> {
-        let tree = self.tree(TREE_RATINGS);
-        tree.iter()
-            .flatten()
-            .filter_map(|(id, v)| Some((String::from_utf8(id.to_vec()).ok()?, *v.first()?)))
-            .collect()
+        self.read(|v| v.ratings())
     }
 
-    /// 0 removes the rating.
+    /// 0 removes the rating; without one, a full disk does not refuse it.
     pub fn set_rating(&self, id: &str, rating: u8) -> Result<()> {
-        // each rating is a record of its own: only `regroup` could undo this one
-        let _keeping = self.keeping();
-        let tree = self.tree(TREE_RATINGS);
-        // nothing to remove: no write, a full disk must not refuse it
-        if rating == 0 && !tree.contains_key(id).map_err(se)? {
-            return Ok(());
-        }
-        tree.save([(id, (rating > 0).then(|| vec![rating.min(5)]))])
+        self.change(|c| Ok(c.set_rating(id, rating.min(5))?))
     }
 }

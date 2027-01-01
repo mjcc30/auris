@@ -106,12 +106,9 @@ mod tests {
         let tree = index.open_tree("t").unwrap();
         let blobs = index.blobs();
 
-        // a change of the user syncs its own large record, and no older one
-        tree.save([("large", Some(large(1)))]).unwrap();
-        assert!(!files(&dir).is_empty());
-        assert_eq!(blobs.sync().unwrap(), 0);
-        tree.save([("small", Some(vec![1]))]).unwrap();
-        assert_eq!(blobs.sync().unwrap(), 0);
+        tree.insert("large", large(1)).unwrap();
+        index.flush().unwrap();
+        assert_eq!(blobs.sync().unwrap(), files(&dir).len());
 
         // one that a scan left pending goes with the next sync
         let known = files(&dir);

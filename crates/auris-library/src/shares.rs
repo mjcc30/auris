@@ -2,7 +2,8 @@
 
 use auris_core::{Result, ShareKind, ShareLink};
 
-use crate::{Library, TREE_SHARES, dec, enc, se};
+use crate::Library;
+use crate::store::known;
 
 impl Library {
     // ---------- share links ----------
@@ -24,31 +25,22 @@ impl Library {
             created_at: now,
             expires_at: expires_in_secs.map(|d| now + d),
         };
-        let _keeping = self.keeping();
-        let record = (&share.token, Some(enc(&share)?));
-        self.tree(TREE_SHARES).save([record])?;
+        self.change(|c| Ok(c.put_share(&share)?))?;
         Ok(share)
     }
 
     /// All share links, most recent first.
     pub fn shares(&self) -> Vec<ShareLink> {
-        let mut out: Vec<ShareLink> = self
-            .tree(TREE_SHARES)
-            .iter()
-            .filter_map(|r| r.ok())
-            .filter_map(|(_, v)| dec::<ShareLink>(&v).ok())
-            .collect();
+        let mut out = self.read(|v| v.shares());
         out.sort_by_key(|s| std::cmp::Reverse(s.created_at));
         out
     }
 
     /// Valid share link (not expired); expired links are purged.
     pub fn share(&self, token: &str) -> Option<ShareLink> {
-        let tree = self.tree(TREE_SHARES);
-        let raw = tree.get(token.as_bytes()).ok()??;
-        let share: ShareLink = dec(&raw).ok()?;
+        let share = self.read(|v| known(v.share(token)))?;
         if share.is_expired(chrono::Utc::now().timestamp()) {
-            let _ = tree.remove(token.as_bytes());
+            let _ = self.delete_share(token);
             return None;
         }
         Some(share)
@@ -56,13 +48,6 @@ impl Library {
 
     /// Revokes a share link. Returns true if it existed.
     pub fn delete_share(&self, token: &str) -> Result<bool> {
-        // `regroup` must not write a revoked link again
-        let _keeping = self.keeping();
-        let tree = self.tree(TREE_SHARES);
-        if !tree.contains_key(token).map_err(se)? {
-            return Ok(false);
-        }
-        tree.save([(token, None)])?;
-        Ok(true)
+        self.change(|c| Ok(c.remove_share(token)?))
     }
 }

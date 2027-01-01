@@ -7,14 +7,15 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use auris_core::{Album, Artist, AurisError, MutexExt, Result, Track, UserData};
+use auris_store::View;
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use serde::{Deserialize, Serialize};
 
-use crate::disk::{Records, waiting};
 use crate::history::{HISTORY_CAP, SKIPS_CAP};
-use crate::relink::{is_file, link, waiting_ids};
-use crate::user_data::{hold, read, replace_all, with_records};
-use crate::{Library, TREE_ALBUMS, TREE_ARTISTS, TREE_RESTORED, TREE_TRACKS, enc, groups, se};
+use crate::index::album_key_of;
+use crate::relink::{is_file, link};
+use crate::store::{known, waiting};
+use crate::{Library, enc, groups};
 
 /// In the data directory: the backup whose restore is not finished. A start that
 /// finds it does the restore again, or undoes it, before Auris answers anyone: it
@@ -184,6 +185,7 @@ impl UserBackup {
             }
             "data/ratings.json" => {
                 data.ratings = json(bytes)?;
+                data.ratings.values_mut().for_each(|r| *r = (*r).min(5));
                 ("ratings", data.ratings.len().into())
             }
             "data/bookmarks.json" => {
@@ -289,20 +291,27 @@ fn keep_last<T>(list: &mut Vec<T>, count: usize) {
 impl Library {
     /// The user data as the files of a backup, by name.
     pub fn user_backup(&self) -> Result<Vec<(&'static str, Vec<u8>)>> {
-        let mut data = {
-            let _user_data = hold(&self.covers);
-            with_records(&self.covers, read(&self.covers)?)?
-        };
+        let view = self.store.view()?;
+        let mut data = view.user_data()?;
         // `relink::follow_choices` needs those of the files chosen for Spotify tracks
         let mut saved: HashSet<String> = data.tracks.iter().map(|t| t.id.clone()).collect();
         for uri in data.match_choices.values() {
-            if let Some(mut t) = self.get_by_uri(uri)
+            if let Some(t) = known(view.track_by_uri(uri))?
                 && is_file(&self.sources, &t)
                 && saved.insert(t.id.clone())
             {
-                t.lyrics = None;
                 data.tracks.push(t);
             }
+        }
+        drop(view);
+        // they are large, and a scan reads them again
+        data.tracks.iter_mut().for_each(|t| t.lyrics = None);
+        // the keys of today, not those an older Auris gave them (#559)
+        for (key, album) in &mut data.albums {
+            *key = album_key_of(album);
+        }
+        for (key, artist) in &mut data.artists {
+            *key = artist.name.to_lowercase();
         }
         data.history.reverse();
         let records = RecordsFile {
@@ -335,32 +344,33 @@ impl Library {
         let grouping = waiting(|| store.grouping.lock_or_recover());
         let mut next_sources = store.next_sources.lock_or_recover();
         let next = backup.sources.take().unwrap_or(next_sources.clone());
-        let user_data = hold(store);
-        let data = std::mem::take(&mut backup.data);
-        backup.data = link(store, &self.sources, &next, data)?;
-        // counted later, without what this library had
-        let named: Vec<(&'static str, Vec<String>)> = backup
-            .data
-            .entries()
-            .into_iter()
-            .map(|(kind, ids)| (kind, ids.into_iter().map(String::from).collect()))
-            .collect();
-        backup.complete(read(store)?);
+        let (new_records, entries) = self.change(|c| {
+            let data = std::mem::take(&mut backup.data);
+            let data = link(c, &self.sources, &next, data)?;
+            // counted later, without what this library had
+            let named: Vec<(&'static str, Vec<String>)> = data
+                .entries()
+                .into_iter()
+                .map(|(kind, ids)| (kind, ids.into_iter().map(String::from).collect()))
+                .collect();
+            backup.data = data;
+            backup.complete(c.user_data()?);
 
-        let data = &backup.data;
-        let files = data.tracks.iter().filter(|t| is_file(&self.sources, t));
-        let new: Vec<_> = files
-            .map(|t| &t.id)
-            .chain(data.albums.iter().map(|(_, a)| &a.id))
-            .chain(data.artists.iter().map(|(_, a)| &a.id))
-            .map(|id| (id.clone().into_bytes(), Some(Vec::new())))
-            .collect();
-        let new_records = !(data.tracks.is_empty() && new.is_empty());
-        replace_all(store, data, Records::from([(TREE_RESTORED, new)]))?;
+            let data = &backup.data;
+            c.replace_all(data)?;
+            let files = data.tracks.iter().filter(|t| is_file(&self.sources, t));
+            let new = files
+                .map(|t| &t.id)
+                .chain(data.albums.iter().map(|(_, a)| &a.id))
+                .chain(data.artists.iter().map(|(_, a)| &a.id));
+            for id in new {
+                c.set_restored(id, true)?;
+            }
+            let none = data.tracks.is_empty() && data.albums.is_empty() && data.artists.is_empty();
+            Ok((!none, count(c, named)?))
+        })?;
         *next_sources = next;
-
-        let entries = self.count(named)?;
-        drop((user_data, next_sources, grouping));
+        drop((next_sources, grouping));
         if new_records && let Err(e) = groups::regroup(store, 0) {
             // done again at the next start or scan
             tracing::warn!("library: albums of the restored tracks not made: {e}");
@@ -376,31 +386,30 @@ impl Library {
             entries,
         })
     }
+}
 
-    fn count(
-        &self,
-        named: Vec<(&'static str, Vec<String>)>,
-    ) -> Result<BTreeMap<&'static str, Entries>> {
-        let waiting = waiting_ids(&self.covers)?;
-        let trees = [TREE_TRACKS, TREE_ALBUMS, TREE_ARTISTS].map(|name| self.tree(name));
-        let mut entries = BTreeMap::new();
-        for (kind, ids) in named {
-            let mut e = Entries {
-                saved: ids.len(),
-                ..Default::default()
-            };
-            for id in ids {
-                let mut known = false;
-                for tree in &trees {
-                    known |= tree.contains_key(&id).map_err(se)?;
-                }
-                e.waiting += usize::from(waiting.contains(&id));
-                e.not_found += usize::from(!known);
-            }
-            entries.insert(kind, e);
+/// Which of these ids have their music, or a record that waits for it.
+fn count(
+    view: &dyn View,
+    named: Vec<(&'static str, Vec<String>)>,
+) -> Result<BTreeMap<&'static str, Entries>> {
+    let waiting = view.restored()?;
+    let mut entries = BTreeMap::new();
+    for (kind, ids) in named {
+        let mut e = Entries {
+            saved: ids.len(),
+            ..Default::default()
+        };
+        for id in ids {
+            let found = known(view.track(&id))?.is_some()
+                || known(view.album(&id))?.is_some()
+                || known(view.artist(&id))?.is_some();
+            e.waiting += usize::from(waiting.contains(&id));
+            e.not_found += usize::from(!found);
         }
-        Ok(entries)
+        entries.insert(kind, e);
     }
+    Ok(entries)
 }
 
 #[cfg(test)]

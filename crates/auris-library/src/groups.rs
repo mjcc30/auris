@@ -70,10 +70,12 @@ pub(crate) fn regroup(store: &CoverStore, needed: u64) -> Result<usize> {
         artists.entry(&t.artist_key).or_default().push(t);
     }
     let artist_key = |a: &Artist| a.name.to_lowercase();
-    let (restored, no_longer) = groups_without_tracks(store, |album, artist| {
+    let view = store.store.view()?;
+    let (restored, no_longer) = groups_without_tracks(&*view, |album, artist| {
         album.is_some_and(|a| albums.contains_key(&album_key_of(a)[..]))
             || artist.is_some_and(|a| artists.contains_key(&artist_key(a)[..]))
     })?;
+    drop(view);
     let ([album_entries, album_keys], moved) = plan(
         store,
         [TREE_ALBUMS, TREE_ALBUM_BY_KEY],

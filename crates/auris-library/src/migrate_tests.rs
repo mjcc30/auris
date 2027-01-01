@@ -83,8 +83,9 @@ impl Old {
 
     fn store_with(&self, needed: u64) -> CoverStore {
         let db = retry(|| open_index(&self.root, needed)).unwrap();
+        let store = auris_store::sled_on(db.clone(), &self.root, Some(Box::new(|| None)));
         let db = crate::disk::Index::new(db, &self.root.join(INDEX_DIR), Box::new(|| None));
-        CoverStore::open(&self.root, &db).unwrap()
+        CoverStore::open(&self.root, &db, store.unwrap().into()).unwrap()
     }
 
     /// Everything the index held before the pictures left it.

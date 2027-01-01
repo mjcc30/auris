@@ -3,16 +3,25 @@
 
 use auris_core::{AppQueue, Result};
 
-use crate::{Library, TREE_APP_QUEUE, dec, enc};
-
-const QUEUE_KEY: &str = "all";
+use crate::Library;
+use crate::store::known;
 
 impl Library {
     /// The saved queue, without the tracks that no longer exist.
     pub fn app_queue(&self) -> Option<AppQueue> {
-        let saved = self.tree(TREE_APP_QUEUE).get(QUEUE_KEY).ok()??;
-        let mut queue: AppQueue = dec(&saved).ok()?;
-        queue.track_ids.retain(|id| self.track(id).is_some());
+        let mut queue = self.read(|v| {
+            let Some(mut queue) = known(v.app_queue())? else {
+                return Ok(None);
+            };
+            let mut ids = Vec::new();
+            for id in queue.track_ids {
+                if known(v.track(&id))?.is_some() {
+                    ids.push(id);
+                }
+            }
+            queue.track_ids = ids;
+            Ok(Some(queue))
+        })?;
         if queue
             .current
             .as_ref()
@@ -26,8 +35,6 @@ impl Library {
 
     /// Replaces the saved queue, or removes it.
     pub fn set_app_queue(&self, queue: Option<&AppQueue>) -> Result<()> {
-        let _keeping = self.keeping();
-        let queue = queue.map(enc).transpose()?;
-        self.tree(TREE_APP_QUEUE).save([(QUEUE_KEY, queue)])
+        self.change(|c| Ok(c.set_app_queue(queue)?))
     }
 }

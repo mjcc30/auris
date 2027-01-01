@@ -219,6 +219,7 @@ dependencies = [
  "auris-core",
  "auris-player",
  "auris-sources",
+ "auris-store",
  "chrono",
  "flate2",
  "fs2",

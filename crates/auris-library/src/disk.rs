@@ -6,29 +6,16 @@
 //! So the rest of the crate writes through `Index` and `Tree`, which refuse a
 //! write while there is still room for what sled does on its own afterwards.
 
-use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind};
 use std::ops::Deref;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, Once};
-use std::time::Duration;
 
-use auris_core::{MutexExt, Result};
-use sled::transaction::{TransactionError, Transactional};
+use auris_core::MutexExt;
 use sled::{Batch, IVec};
 
 use crate::blobs::Blobs;
-use crate::covers::{flush, within};
-use crate::se;
 use crate::snapshot::set_aside_damaged;
-
-/// Time left to the disk to save a change. A scan can keep an SD card busy for
-/// seconds: better a late answer than a change refused.
-const SAVE_LIMIT: Duration = Duration::from_secs(20);
-/// To undo it: in memory only, unless sled no longer answers.
-/// shortcut: an undo that ends later than this could replace a newer change,
-/// wait for it without a limit if a disk ever does that.
-const UNDO_LIMIT: Duration = Duration::from_secs(2);
 
 /// Free space under which the library refuses to change.
 pub(crate) const MIN_FREE_BYTES: u64 = 64_000_000;
@@ -42,7 +29,6 @@ const CACHE_BYTES: u64 = 64_000_000;
 /// else filled: sled does not open without room for its snapshot, about 0.1 MB
 /// for 16,000 tracks.
 pub(crate) const RESERVE: &str = "reserve";
-const RESERVE_BYTES: usize = 2_000_000;
 
 pub(crate) fn open_db(path: &Path) -> sled::Result<sled::Db> {
     open_with(path, || {
@@ -150,7 +136,6 @@ fn news(told: &mut Room, now: Room) -> Option<Room> {
 }
 
 struct Disk {
-    dir: PathBuf,
     blobs: Arc<Blobs>,
     free: FreeBytes,
     told: Mutex<Room>,
@@ -168,7 +153,6 @@ impl Index {
     /// `dir` is the folder of `db`.
     pub(crate) fn new(db: sled::Db, dir: &Path, free: FreeBytes) -> Self {
         let disk = Disk {
-            dir: dir.to_path_buf(),
             blobs: Arc::new(Blobs::open(dir)),
             free,
             told: Mutex::new(Room::Enough),
@@ -198,37 +182,6 @@ impl Index {
     /// An error if the disk has no room for a write.
     pub(crate) fn check(&self) -> sled::Result<()> {
         self.disk.check()
-    }
-
-    /// `Tree::save` for several trees, as one change: all of it or nothing, also
-    /// after a crash.
-    pub(crate) fn save_all(&self, records: Records) -> Result<()> {
-        let (mut trees, mut new, mut old) = (Vec::new(), Vec::new(), Vec::new());
-        for (name, records) in records {
-            let tree = self.open_tree(name).map_err(se)?;
-            let (now, was) = tree.batches(records)?;
-            trees.push(tree.tree);
-            new.push(now);
-            old.push(was);
-        }
-        self.check().map_err(se)?;
-        apply_together(&trees, &new).map_err(se)?;
-        // any tree: they share one log
-        let tree = self.open_tree(crate::TREE_TRACKS).map_err(se)?;
-        tree.confirm(move || apply_together(&trees, &old))
-    }
-
-    /// Keeps `RESERVE` for a later start, if there is plenty of room.
-    pub(crate) fn keep_reserve(&self) {
-        let file = self.disk.dir.join(RESERVE);
-        if self
-            .free_bytes()
-            .is_some_and(|f| room_in(f) == Room::Enough)
-            && !file.exists()
-        {
-            // only a comfort: without it, a start on a full disk fails
-            let _ = std::fs::write(file, vec![0xA5; RESERVE_BYTES]);
-        }
     }
 }
 
@@ -298,90 +251,6 @@ impl Tree {
     pub(crate) fn apply_batch(&self, batch: Batch) -> sled::Result<()> {
         self.disk.check()?;
         self.tree.apply_batch(batch)
-    }
-
-    /// Writes a change made by the user, and returns once it is on disk: what
-    /// Auris confirms must survive a crash (#1160). A record without a value is
-    /// removed. All of them or none, in one sync, which also writes what a scan
-    /// has pending: a scan never calls this.
-    ///
-    /// On an error the tree is what it was. For that, the caller holds the lock
-    /// of these records (see `waiting`) from their reading to the end.
-    pub(crate) fn save<K: AsRef<[u8]>>(
-        &self,
-        records: impl IntoIterator<Item = (K, Option<Vec<u8>>)>,
-    ) -> Result<()> {
-        let mut records = records.into_iter().peekable();
-        if records.peek().is_none() {
-            return Ok(());
-        }
-        let (new, old) = self.batches(records)?;
-        self.apply_batch(new).map_err(se)?;
-        let tree = self.tree.clone();
-        self.confirm(move || tree.apply_batch(old))
-    }
-
-    /// What writes `records`, and what puts back what they replace.
-    fn batches<K: AsRef<[u8]>>(
-        &self,
-        records: impl IntoIterator<Item = (K, Option<Vec<u8>>)>,
-    ) -> Result<(Batch, Batch)> {
-        let (mut new, mut old) = (Batch::default(), Batch::default());
-        for (key, value) in records {
-            let key = key.as_ref();
-            match self.tree.get(key).map_err(se)? {
-                Some(was) => old.insert(key, was),
-                None => old.remove(key),
-            }
-            match value {
-                Some(value) => new.insert(key, value),
-                None => new.remove(key),
-            }
-        }
-        Ok((new, old))
-    }
-
-    /// Returns once what was written is on disk, or calls `undo`.
-    fn confirm(&self, undo: impl FnOnce() -> sled::Result<()> + Send + 'static) -> Result<()> {
-        waiting(|| {
-            flush(&self.tree, &self.disk.blobs, SAVE_LIMIT).inspect_err(|e| {
-                tracing::warn!("library: change not saved: {e}");
-                // without `check`, and with a limit: sled may be what failed
-                if let Err(e) = within(UNDO_LIMIT, move || undo().map_err(se)) {
-                    tracing::warn!("library: change not undone: {e}");
-                }
-            })
-        })
-    }
-}
-
-/// Key, and new value or `None` to remove it.
-pub(crate) type Record = (Vec<u8>, Option<Vec<u8>>);
-/// What to write in each tree, by its name.
-pub(crate) type Records = BTreeMap<&'static str, Vec<Record>>;
-
-/// sled writes a transaction as one batch of its log, whatever its trees: a
-/// start after a crash finds it whole, or stops reading before it.
-fn apply_together(trees: &[sled::Tree], batches: &[Batch]) -> sled::Result<()> {
-    let done = trees.transaction(|trees| {
-        for (tree, batch) in trees.iter().zip(batches) {
-            tree.apply_batch(batch)?;
-        }
-        Ok(())
-    });
-    done.map_err(|e: TransactionError<()>| match e {
-        TransactionError::Storage(e) => e,
-        TransactionError::Abort(()) => sled::Error::Unsupported("transaction aborted".into()),
-    })
-}
-
-/// Runs what waits for the disk, or for a lock held meanwhile. The other tasks
-/// of the thread go on elsewhere, so a slow disk does not stop the web server.
-pub(crate) fn waiting<T>(f: impl FnOnce() -> T) -> T {
-    use tokio::runtime::{Handle, RuntimeFlavor};
-    match Handle::try_current().map(|h| h.runtime_flavor()) {
-        Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(f),
-        _ => f(),
     }
 }
 

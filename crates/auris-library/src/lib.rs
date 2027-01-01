@@ -3,12 +3,13 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
 use auris_core::{
     Album, Artist, AurisError, DecadeFacet, GenreFacet, MatchOverrides, MutexExt, Result, Track,
 };
 use auris_sources::SourcesManager;
+use auris_store::Store;
 
 mod app_queue;
 mod blobs;
@@ -34,9 +35,10 @@ mod search;
 mod shares;
 mod smart;
 mod snapshot;
-mod user_data;
+mod store;
 pub use changes::LibraryChanges;
 pub use covers::CoverPart;
+pub use playlists::Songs;
 pub use restore::{
     Entries, OLD_CONFIG, PENDING_RESTORE, Restored, UserBackup, remove_pending, undo_config,
 };
@@ -61,24 +63,16 @@ const TREE_ALBUM_BY_KEY: &str = "album_by_key";
 const TREE_ARTISTS: &str = "artists";
 const TREE_ARTIST_BY_KEY: &str = "artist_by_key";
 
-const TREE_PLAYLISTS: &str = "playlists";
 const TREE_SHARES: &str = "shares";
 const TREE_BIOS: &str = "bios";
 const TREE_FAVS: &str = "favs";
-const TREE_HISTORY: &str = "history";
-const TREE_SKIPS: &str = "skips";
 const TREE_PINS: &str = "pins";
 /// Integrated loudness (LUFS) measured per track, cached (#37).
 const TREE_LUFS: &str = "lufs";
-/// Play queue saved by the Subsonic apps (#1086).
-const TREE_APP_QUEUE: &str = "app_queue";
-/// Ratings and bookmarks of the Subsonic apps (#1086).
+/// Ratings of the Subsonic apps (#1086).
 const TREE_RATINGS: &str = "ratings";
-const TREE_BOOKMARKS: &str = "bookmarks";
 /// Ids of the records of a backup whose music no scan has found yet, see `relink`.
 const TREE_RESTORED: &str = "restored";
-/// Ids of the sources whose last scan has not read every file, see `relink`.
-const TREE_UNREAD: &str = "unread_sources";
 
 /// Memoization of aggregated lists: avoids re-reading/sorting/decoding the whole index
 /// sled on every UI request (16k tracks = several tens of ms, felt as
@@ -93,6 +87,7 @@ struct Memos {
 }
 
 pub struct Library {
+    store: Arc<dyn Store>,
     db: disk::Index,
     covers: Arc<covers::CoverStore>,
     sources: Arc<SourcesManager>,
@@ -134,47 +129,30 @@ impl Library {
         free: disk::FreeBytes,
     ) -> Result<Self> {
         let db = migrate::open_index(data_dir, migrate::COPY_FREE_BYTES)?;
-        let db = disk::Index::new(db, &data_dir.join(migrate::INDEX_DIR), free);
-        db.keep_reserve();
-        for t in [
-            TREE_TRACKS,
-            TREE_BY_URI,
-            TREE_ALBUMS,
-            TREE_ALBUM_BY_KEY,
-            TREE_ARTISTS,
-            TREE_ARTIST_BY_KEY,
-            TREE_PLAYLISTS,
-            TREE_SHARES,
-            TREE_BIOS,
-            TREE_FAVS,
-            TREE_HISTORY,
-            TREE_SKIPS,
-            TREE_PINS,
-            TREE_LUFS,
-            TREE_APP_QUEUE,
-            TREE_RATINGS,
-            TREE_BOOKMARKS,
-            TREE_RESTORED,
-        ] {
-            db.open_tree(t).map_err(se)?;
-        }
-        let covers = Arc::new(covers::CoverStore::open(data_dir, &db)?);
-        let writing = covers.choices_writing.clone();
-        let store: Arc<dyn MatchOverrides> =
-            Arc::new(match_overrides::SledMatchOverrides::open(&db, writing)?);
-        sources.set_match_overrides(&store);
+        let free: Arc<dyn Fn() -> Option<u64> + Send + Sync> = free.into();
+        let store: Arc<dyn Store> = {
+            let free = free.clone();
+            auris_store::sled_on(db.clone(), data_dir, Some(Box::new(move || free())))?.into()
+        };
+        let index = data_dir.join(migrate::INDEX_DIR);
+        let db = disk::Index::new(db, &index, Box::new(move || free()));
+        let covers = Arc::new(covers::CoverStore::open(data_dir, &db, store.clone())?);
+        let choices: Arc<dyn MatchOverrides> =
+            Arc::new(match_overrides::StoredChoices(store.clone()));
+        sources.set_match_overrides(&choices);
         migrate::spawn(data_dir, &covers);
         let memo = Arc::new(Mutex::new(Memos::default()));
         groups::spawn(&covers, &memo)?;
         depths::spawn(&covers, &sources, &memo);
         Ok(Library {
+            store,
             db,
             covers,
             sources,
             scan_status: Arc::new(Mutex::new(ScanStatus::default())),
             memo,
             changes: Default::default(),
-            _match_overrides: store,
+            _match_overrides: choices,
         })
     }
 
@@ -202,11 +180,6 @@ impl Library {
             return dec::<Album>(&album).ok()?.cover_track_id;
         }
         dec::<Artist>(&entry(TREE_ARTISTS)?).ok()?.cover_track_id
-    }
-
-    /// The lock of what the user keeps, for a change of it (see `CoverStore`).
-    fn keeping(&self) -> MutexGuard<'_, ()> {
-        disk::waiting(|| self.covers.keeping.lock_or_recover())
     }
 
     pub fn sources(&self) -> Arc<SourcesManager> {

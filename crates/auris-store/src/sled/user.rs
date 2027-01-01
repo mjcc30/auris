@@ -19,13 +19,16 @@ use crate::{IndexRead, IndexWrite, Result, StoreError, UserRead, UserWrite};
 /// Key of the record of a tree that has only one.
 const ONLY: &str = "all";
 
-/// Lists a change has changed, to write at its `commit`.
+/// Lists a change writes, as they are now. Those it has changed are written at
+/// its `commit`.
 #[derive(Default)]
 pub(super) struct Lists {
     favorites: Option<Favorites>,
     pins: Option<Pins>,
     history: Option<Vec<HistoryEntry>>,
     skips: Option<Vec<SkipEntry>>,
+    favorites_changed: bool,
+    pins_changed: bool,
 }
 
 fn rating(value: &[u8]) -> Result<u8> {
@@ -65,11 +68,11 @@ impl Access<'_> {
     /// Writes the lists this change has changed.
     pub(super) fn put_lists(&mut self) -> Result<()> {
         let lists = std::mem::take(self.lists.get_mut());
-        if let Some(favorites) = &lists.favorites {
-            self.put_record(FAVORITES, ONLY, favorites)?;
+        if let Some(favorites) = lists.favorites.filter(|_| lists.favorites_changed) {
+            self.put_record(FAVORITES, ONLY, &favorites)?;
         }
-        if let Some(pins) = &lists.pins {
-            self.put_record(PINS, ONLY, pins)?;
+        if let Some(pins) = lists.pins.filter(|_| lists.pins_changed) {
+            self.put_record(PINS, ONLY, &pins)?;
         }
         if let Some(history) = &lists.history {
             self.put_record(HISTORY, ONLY, history)?;
@@ -173,31 +176,34 @@ impl UserRead for Access<'_> {
 impl UserWrite for Access<'_> {
     fn set_favorite(&mut self, kind: FavKind, id: &str, on: bool) -> Result<bool> {
         self.check()?;
-        let mut f = self.favorites()?;
+        // taken, not copied: an app can send hundreds of songs at once
+        let known = self.lists.get_mut().favorites.take();
+        let mut f = known.map_or_else(|| self.favorites(), Ok)?;
         let list = match kind {
             FavKind::Track => &mut f.tracks,
             FavKind::Album => &mut f.albums,
             FavKind::Artist => &mut f.artists,
         };
         let changed = set(list, id, on);
-        if changed {
-            self.lists.get_mut().favorites = Some(f);
-        }
+        let lists = self.lists.get_mut();
+        lists.favorites = Some(f);
+        lists.favorites_changed |= changed;
         Ok(changed)
     }
 
     fn set_pin(&mut self, kind: PinKind, id: &str, on: bool) -> Result<bool> {
         self.check()?;
-        let mut p = self.pins()?;
+        let known = self.lists.get_mut().pins.take();
+        let mut p = known.map_or_else(|| self.pins(), Ok)?;
         let list = match kind {
             PinKind::Album => &mut p.albums,
             PinKind::Playlist => &mut p.playlists,
             PinKind::Radio => &mut p.radios,
         };
         let changed = set(list, id, on);
-        if changed {
-            self.lists.get_mut().pins = Some(p);
-        }
+        let lists = self.lists.get_mut();
+        lists.pins = Some(p);
+        lists.pins_changed |= changed;
         Ok(changed)
     }
 
@@ -288,6 +294,8 @@ impl UserWrite for Access<'_> {
             pins: Some(data.pins.clone()),
             history: Some(data.history.clone()),
             skips: Some(data.skips.clone()),
+            favorites_changed: true,
+            pins_changed: true,
         };
         data.playlists
             .iter()
