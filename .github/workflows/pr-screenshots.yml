@@ -44,7 +44,7 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -91,7 +91,7 @@ jobs:
         env:
           CI: "1"
       - name: artefact téléchargeable
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: pr-${{ env.PR_NUMBER }}-screenshots
           path: |
@@ -107,7 +107,7 @@ jobs:
       contents: write
       pull-requests: write   # #478 : commentaire de diff visuel (idempotent)
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false
@@ -129,7 +129,7 @@ jobs:
         run: |
           node e2e/visual-diff.mjs --before /tmp/shots-before --after /tmp/shots-after             --out /tmp/shots-diff --json /tmp/visual-diff.json --threshold 0.5
       - name: artefact diff visuel (PNG de diff + rapport JSON)
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: pr-${{ env.PR_NUMBER }}-visual-diff
           path: |

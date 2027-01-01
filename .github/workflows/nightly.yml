@@ -43,14 +43,14 @@ jobs:
     name: Build UI
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci --prefix ui && npm run build --prefix ui
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: ui-dist
           path: ui/dist
@@ -86,7 +86,7 @@ jobs:
             os: windows-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
           name: ui-dist
@@ -165,7 +165,7 @@ jobs:
           $version = (Select-String -Path crates/auris/Cargo.toml -Pattern '^version = "(.+)"')[0].Matches.Groups[1].Value
           ./packaging/windows/build-installer.ps1 -Version $version -AppDir target/${{ matrix.target }}/release
       # The installer and its checksum only exist on the Windows leg.
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: nightly-${{ matrix.target }}
           path: |
@@ -183,7 +183,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
           path: artifacts
@@ -235,7 +235,7 @@ jobs:
         run: |
           date="$(git show -s --format=%ct HEAD)"
           echo "date=$date" >> "$GITHUB_OUTPUT"
-      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           tag_name: nightly
           name: Auris nightly ${{ github.sha }}
