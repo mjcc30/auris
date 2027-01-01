@@ -341,7 +341,10 @@ fn user_data(v: &dyn View, ids: &Ids) -> Result<UserData> {
 }
 
 /// Takes the pictures out of an index older than #935. By track.
-fn old_pictures(from: &SledStore, keep: KeepPicture) -> Result<HashMap<String, Digest>> {
+pub(super) fn old_pictures(
+    from: &dyn OldPictures,
+    keep: KeepPicture,
+) -> Result<HashMap<String, Digest>> {
     let (mut all, mut refused) = (HashMap::new(), None);
     loop {
         let more = from.move_some(&mut |some| {
@@ -353,6 +356,8 @@ fn old_pictures(from: &SledStore, keep: KeepPicture) -> Result<HashMap<String, D
         });
         match (more, refused.take()) {
             (_, Some(e)) => return Err(e),
+            // the next start can have the room
+            (Err(e @ StoreError::DiskFull(_)), None) => return Err(e),
             (Ok(true), None) => {}
             // the store has logged the error: a scan finds these pictures again
             (Ok(false) | Err(_), None) => return Ok(all),

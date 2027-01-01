@@ -3,8 +3,8 @@ use std::process::{Command, Stdio};
 
 use super::fixture::*;
 use super::*;
-use crate::DATA_DIRS;
 use crate::contract::Folder;
+use crate::{DATA_DIRS, KeepPictures, OldPictures};
 
 /// Step where the child process stops, and its data folder.
 const STOP: &str = "AURIS_CONVERT_STOP";
@@ -208,6 +208,33 @@ fn a_picture_that_cannot_be_kept_leaves_the_old_library() {
     let store = open_with(&folder.0, SETTINGS, &plenty, &mut { full }).unwrap();
     assert!(store.old_pictures().is_some());
     assert!(!folder.0.join(SQLITE).exists() && !folder.0.join(WORK_DIR).exists());
+}
+
+/// An index older than #935 whose pictures cannot move.
+struct Stuck(StoreError);
+
+impl OldPictures for Stuck {
+    fn picture(&self, _: &str) -> Result<Option<Vec<u8>>> {
+        unreachable!()
+    }
+    fn waiting(&self) -> bool {
+        true
+    }
+    fn move_some(&self, _: KeepPictures) -> Result<bool> {
+        Err(self.0.clone())
+    }
+    fn stop(&self) -> Result<()> {
+        unreachable!()
+    }
+}
+
+/// With room, the next start can have them. A damaged index never gives them.
+#[test]
+fn pictures_without_room_to_move_stop_the_conversion() {
+    let moved = |why| fill::old_pictures(&Stuck(why), &mut |_| unreachable!());
+    let full = StoreError::DiskFull("full".into());
+    assert_eq!(moved(full.clone()), Err(full));
+    assert!(moved(StoreError::Damaged("bad".into())).unwrap().is_empty());
 }
 
 /// Where sled stops, Auris goes on as it did before; else the folder stays as it
