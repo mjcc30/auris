@@ -14,7 +14,8 @@ const meta = {
   component: StatefulTabBar,
   // The tab bar is only visible below 880px (replaces the sidebar rail):
   // force it visible in the story whatever the viewport.
-  parameters: { layout: "fullscreen", viewport: { defaultViewport: "mobile" } },
+  parameters: { layout: "fullscreen" },
+  globals: { viewport: { value: "mobile" } },
   decorators: [
     (Story: React.ComponentType) => (
       <>
