@@ -117,15 +117,15 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [, srcs, devs, sys, st, pk, fv, libStats, fl, hl] = await Promise.all([
-        player.read(api.state), api.sources(), api.devices(), api.system(), api.settings(),
+      const [, srcs, devs, sys, , pk, fv, libStats, fl, hl] = await Promise.all([
+        player.read(api.state), api.sources(), api.devices(), api.system(), api.settings().then(setSettings), // the theme does not wait for the rest (#1136)
         api.packs().catch(() => null),
         api.favorites().catch(() => null),
         api.libraryStats().catch(() => null),
         api.flowStatus().catch(() => null),
         api.sourcesHealth().catch(() => null),
       ]);
-      setSources(srcs); setDevices(devs); setSystem(sys); setSettings(st); setPacks(pk);
+      setSources(srcs); setDevices(devs); setSystem(sys); setPacks(pk);
       if (hl) { const m: Record<string, SourceHealth> = {}; for (const h of hl) m[h.source_id] = h; setHealth(m); }
       if (fv) setFavs(fv);
       if (libStats) setStats(libStats);
