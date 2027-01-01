@@ -54,7 +54,8 @@
    then its progress, then its status and buttons. */
 @container (max-width: 900px) {
   .tracks.downloads, .downloads > tbody { display: block; }
-  .downloads > thead { display: none; }
+  /* Hidden from the eye only: a screen reader still names the columns. */
+  .downloads > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
   .downloads tr { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--row-hover); }
   .tracks.downloads td { border-bottom: 0; }
   .tracks.downloads td:first-child, .tracks.downloads td:nth-child(4) { flex: 1 1 100%; }
