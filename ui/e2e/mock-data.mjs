@@ -4,7 +4,19 @@
 // BROWSE_MOCK est mutable (suppressions/ajouts simulés) : les importeurs
 // partagent le même objet, resetBrowseMock() le restaure après un reset.
 
+// #1138: a long Deezer list, to see that pictures are asked as they come on screen.
+const deezerTracks = Array.from({ length: 100 }, (_, i) => ({
+  name: `Artist ${i % 7} — Song ${i + 1}`,
+  uri: `src://mock-deezer/track/${i + 1}`, is_dir: false, size: null, format: { kind: "codec", codec: "mp3" }, is_audio: true,
+  meta: { title: `Song ${i + 1}`, artist: `Artist ${i % 7}`, album: "", duration_secs: 30, track_number: null, year: null, external_url: null },
+}));
+
 export const BROWSE_MOCK = {
+  "src://mock-deezer/": [
+    { name: "Top titres — Deezer", uri: "src://mock-deezer/playlist/100", is_dir: true, size: null, format: null, is_audio: false },
+    { name: "Top albums", uri: "src://mock-deezer/albums", is_dir: true, size: null, format: null, is_audio: false },
+  ],
+  "src://mock-deezer/playlist/100": deezerTracks,
   "src://mock-local/": [
     { name: "musique", uri: "src://mock-local/musique/", is_dir: true, size: null, format: null, is_audio: false },
     { name: "Morceau Un.flac", uri: "src://mock-local/morceau-un.flac", is_dir: false, size: 4200000, format: { kind: "flac", sample_rate: 44100, bits: 16, channels: 2 }, is_audio: true },

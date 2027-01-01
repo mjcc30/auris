@@ -7,7 +7,7 @@ import { localeDict, t } from "../i18n";
 import { playingRow, type NowPlaying } from "../nowPlaying";
 import { dotClassOf } from "../sourcehealth";
 import { breadcrumbCrumbs, crumbDepth, pushCrumbSeg } from "../breadcrumb";
-import { allSourcesEntries, archiveItemId, autoListView, groupRootEntries, hasRemoteCovers, isArchiveItemUri, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
+import { allSourcesEntries, archiveItemId, autoListView, groupRootEntries, hasFolderCovers, hasRemoteCovers, isArchiveItemUri, isRecordingUri, isScannableKind, kindIconName, kindLabel, sourceCardSub, sourceIdFromUri } from "../sources";
 import { useCached, useSayError } from "../pageCache";
 import { withFormatQuery } from "../searchSort";
 import { forgetPlace, LongList, useKept, usePlace } from "../usePlace";
@@ -106,6 +106,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   // #510 : source avec pochettes distantes (cover_url) -> les pistes et
   // articles affichent leur image via /api/browse/cover, repli icône si 404.
   const remoteCovers = !!source && hasRemoteCovers(source.kind);
+  const folderCovers = !source || hasFolderCovers(source.kind);
   const upnpDev = upnpDevs.find((d) => id?.startsWith(`upnp://${d.location}`));
   const rootName = allRoot ? t("Toutes les sources") : source?.name ?? upnpDev?.friendly_name ?? t("UPnP/DLNA");
   const srcById = new Map(sources.map((s) => [s.id, s]));
@@ -190,7 +191,7 @@ export function Browse({ sources, src, upnpDevs, health, onPickSource, playUri, 
   handlers.current = { open: openEntry, menu: openMenu };
   const playing = entries[playingRow(entries.map((e) => e.uri), current)];
   const itemProps = (e: BrowseEntry) => ({
-    entry: e, playing: e === playing, allRoot, remoteCovers, handlers, locale: localeDict(),
+    entry: e, playing: e === playing, allRoot, remoteCovers, folderCovers, handlers, locale: localeDict(),
     icon: allRoot ? iconFor(e) : "", dot: dotFor(e), label: allRoot ? labelFor(e) : "",
   });
   const cardEl = (e: BrowseEntry) => <BrowseCard key={e.uri} {...itemProps(e)} />;

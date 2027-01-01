@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Source } from "./api";
-import { allSourcesEntries, albumFolderUri, autoListView, copyIconName, copyPageUrl, editorialRails, groupRootEntries, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, resolvedCopyLabel, sourceBadge, showYoutubeTab, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri, STREAMING_KINDS} from "./sources";
+import { allSourcesEntries, albumFolderUri, autoListView, copyIconName, copyPageUrl, editorialRails, groupRootEntries, hasFolderCovers, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, resolvedCopyLabel, sourceBadge, showYoutubeTab, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri, STREAMING_KINDS} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône distincte (#767)", () => {
@@ -171,8 +171,16 @@ describe("hasRemoteCovers (#510)", () => {
     expect(hasRemoteCovers("smb")).toBe(false);
     expect(hasRemoteCovers("upnp")).toBe(false);
     expect(hasRemoteCovers("radio")).toBe(false);
-    expect(hasRemoteCovers("tidal")).toBe(false);
     expect(hasRemoteCovers("")).toBe(false);
+  });
+
+  it("true for Deezer, Tidal and YouTube tracks (#1138), never asked for their folders", () => {
+    for (const kind of ["deezer", "tidal", "youtube"]) {
+      expect(hasRemoteCovers(kind)).toBe(true);
+      expect(hasFolderCovers(kind)).toBe(false);
+    }
+    expect(hasFolderCovers("qobuz")).toBe(true);
+    expect(hasFolderCovers("local")).toBe(true);
   });
 });
 

@@ -260,10 +260,18 @@ export function albumFolderUri(uris: string[]): string | null {
 /// une vraie image au lieu de l'icône note (les sources fichiers locaux
 /// n'en ont pas : la pochette embarquée par piste serait trop coûteuse).
 /// #872 : la sonde Spotify sert la pochette de l'entité parsée des pages embed.
-export const REMOTE_COVER_KINDS: ReadonlySet<string> = new Set(["qobuz", "jamendo", "archive", "spotifyprobe"]);
+export const REMOTE_COVER_KINDS: ReadonlySet<string> = new Set(["qobuz", "jamendo", "archive", "spotifyprobe", "deezer", "tidal", "youtube"]);
 
 export function hasRemoteCovers(kind: string): boolean {
   return REMOTE_COVER_KINDS.has(kind);
+}
+
+// #1138: `cover_url` answers for a track only. Asked for a folder, the server
+// would list it and open one of its tracks to look for a picture.
+const TRACK_COVER_KINDS: ReadonlySet<string> = new Set(["deezer", "tidal", "youtube"]);
+
+export function hasFolderCovers(kind: string): boolean {
+  return !TRACK_COVER_KINDS.has(kind);
 }
 
 /// #510 : kinds où un dossier 100 % audio s'ouvre automatiquement en vue
