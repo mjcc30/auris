@@ -67,6 +67,16 @@ pub(crate) struct CoverStore {
     /// song, all at once (#1086). `regroup` takes it after `grouping`; nothing
     /// takes them the other way round.
     pub(crate) keeping: Mutex<()>,
+    /// Held from the reading of the history to its writing on disk: an app back
+    /// online sends its plays all at once.
+    pub(crate) history_writing: Mutex<()>,
+    /// The same for the skips, apart: "next" must not wait for the disk.
+    pub(crate) skips_writing: Mutex<()>,
+    /// The same for the chosen matches, see `match_overrides`.
+    pub(crate) choices_writing: Arc<Mutex<()>>,
+    /// Sources of the `config.toml` a restore has put back: the next start reads
+    /// it. Taken after `grouping`, see `relink`.
+    pub(crate) next_sources: Mutex<HashSet<String>>,
 }
 
 impl CoverStore {
@@ -82,6 +92,10 @@ impl CoverStore {
             counting: Mutex::default(),
             grouping: Mutex::new(()),
             keeping: Mutex::new(()),
+            history_writing: Mutex::new(()),
+            skips_writing: Mutex::new(()),
+            choices_writing: Arc::default(),
+            next_sources: Mutex::default(),
         };
         // An index that still has its pictures may be on a full disk, and a
         // single write makes sled move whole segments: opening writes nothing.

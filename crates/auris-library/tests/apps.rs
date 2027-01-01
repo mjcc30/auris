@@ -1,7 +1,7 @@
 //! What the Subsonic apps keep in the library (#1086).
 
-use auris_core::{AppQueue, Track};
-use auris_library::Library;
+use auris_core::{AppQueue, Bookmark, Track};
+use auris_library::{Library, UserBackup};
 
 mod common;
 use common::{open, scan, tmp, write_mp3};
@@ -40,8 +40,9 @@ fn late_plays_are_sorted_and_counted_once() {
     assert_eq!(history(&lib).len(), 5);
 
     // a backup has the most recent first
-    let backup = lib.history(500);
-    lib.restore_history(&backup).unwrap();
+    let backup = serde_json::to_vec(&lib.history(500)).unwrap();
+    let backup = UserBackup::read(&[("data/history.json".into(), backup)]).unwrap();
+    lib.restore_user_data(backup).unwrap();
     assert_eq!(history(&lib)[..4], want);
 
     // full: the oldest leave, and a play older than all of them does not enter
@@ -109,12 +110,22 @@ fn ratings_and_bookmarks_survive_a_restart_and_are_restored() {
     lib.delete_bookmark("none").unwrap();
 
     // a restore replaces what is there
-    lib.restore_ratings(&[("c".to_string(), 1)].into()).unwrap();
-    lib.restore_bookmarks(std::slice::from_ref(&first)).unwrap();
+    let restore = |ratings: &str, bookmarks: &[Bookmark]| {
+        let files = [
+            ("data/ratings.json".into(), ratings.into()),
+            (
+                "data/bookmarks.json".into(),
+                serde_json::to_vec(bookmarks).unwrap(),
+            ),
+        ];
+        let backup = UserBackup::read(&files).unwrap();
+        lib.restore_user_data(backup).unwrap();
+    };
+    restore(r#"{"c":1}"#, std::slice::from_ref(&first));
     assert_eq!(lib.ratings(), [("c".to_string(), 1)].into());
     assert_eq!(lib.bookmarks(), std::slice::from_ref(&first));
-    lib.restore_bookmarks(&[]).unwrap();
-    assert!(lib.bookmarks().is_empty());
+    restore("{}", &[]);
+    assert!(lib.ratings().is_empty() && lib.bookmarks().is_empty());
     drop(lib);
     let _ = std::fs::remove_dir_all(&root);
 }

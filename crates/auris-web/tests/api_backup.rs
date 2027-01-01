@@ -145,6 +145,9 @@ async fn backup_restore_roundtrip_zip_local() {
         "data/app_queue.json",
         "data/ratings.json",
         "data/bookmarks.json",
+        "data/skips.json",
+        "data/match_choices.json",
+        "data/records.json.gz",
         "data/settings.json",
     ] {
         assert!(
@@ -173,7 +176,8 @@ async fn backup_restore_roundtrip_zip_local() {
         .json()
         .await
         .unwrap();
-    assert_eq!(r["files"].as_u64().unwrap(), 11);
+    assert_eq!(r["files"].as_u64().unwrap(), 14);
+    assert!(!root_b.join("restore-pending.zip").exists());
     assert_eq!(lib_b.ratings(), lib_a.ratings());
     assert_eq!(lib_b.bookmarks(), lib_a.bookmarks());
     assert_eq!(r["restored"]["favorites"], true);

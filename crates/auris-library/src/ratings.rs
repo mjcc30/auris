@@ -6,10 +6,6 @@ use auris_core::Result;
 
 use crate::{Library, TREE_RATINGS, se};
 
-fn record(rating: u8) -> Option<Vec<u8>> {
-    (rating > 0).then(|| vec![rating.min(5)])
-}
-
 impl Library {
     /// Every rating, for the serializers and the backup.
     pub fn ratings(&self) -> BTreeMap<String, u8> {
@@ -29,16 +25,6 @@ impl Library {
         if rating == 0 && !tree.contains_key(id).map_err(se)? {
             return Ok(());
         }
-        tree.save([(id, record(rating))])
-    }
-
-    /// Replaces the ratings (backup restore).
-    pub fn restore_ratings(&self, ratings: &BTreeMap<String, u8>) -> Result<()> {
-        let _keeping = self.keeping();
-        let mut records = self.ratings();
-        records.values_mut().for_each(|rating| *rating = 0);
-        records.extend(ratings.clone());
-        let records = records.into_iter().map(|(id, r)| (id, record(r)));
-        self.tree(TREE_RATINGS).save(records)
+        tree.save([(id, (rating > 0).then(|| vec![rating.min(5)]))])
     }
 }

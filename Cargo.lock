@@ -220,6 +220,7 @@ dependencies = [
  "auris-player",
  "auris-sources",
  "chrono",
+ "flate2",
  "fs2",
  "futures-util",
  "serde",
@@ -227,6 +228,7 @@ dependencies = [
  "sha2 0.10.9",
  "sled",
  "tokio",
+ "toml",
  "tracing",
  "uuid",
 ]

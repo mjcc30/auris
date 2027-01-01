@@ -6,10 +6,8 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
-use auris_core::{
-    AppQueue, Bookmark, FavKind, Favorites, HistoryEntry, PinKind, Pins, Playlist, ShareKind, Track,
-};
-use auris_library::Library;
+use auris_core::{AppQueue, Bookmark, FavKind, PinKind, Playlist, ShareKind, Track};
+use auris_library::{Library, UserBackup};
 use auris_sources::SourcesManager;
 
 const CASE: &str = "AURIS_TEST_CONFIRMED_CASE";
@@ -39,7 +37,14 @@ fn playlist(id: &str) -> Playlist {
     }
 }
 
-const CASES: [Case; 19] = [
+fn restore_playlists(l: &Library, ids: &[&str]) {
+    let playlists: Vec<_> = ids.iter().map(|id| playlist(id)).collect();
+    let file = serde_json::to_vec(&playlists).unwrap();
+    let backup = UserBackup::read(&[("data/playlists.json".into(), file)]).unwrap();
+    drop(l.restore_user_data(backup).unwrap());
+}
+
+const CASES: [Case; 16] = [
     (
         "favorite",
         |l| assert!(l.toggle_favorite(FavKind::Track, "t1").unwrap()),
@@ -54,33 +59,9 @@ const CASES: [Case; 19] = [
         |l| l.favorites().albums == ["a"] && l.favorites().artists == ["b"],
     ),
     (
-        "favorites restored",
-        |l| {
-            let tracks = vec!["t1".into(), "t2".into()];
-            let f = Favorites {
-                tracks,
-                ..Default::default()
-            };
-            l.restore_favorites(&f).unwrap()
-        },
-        |l| l.favorites().tracks.len() == 2,
-    ),
-    (
         "pin",
         |l| assert!(l.toggle_pin(PinKind::Radio, "r").unwrap()),
         |l| l.pins().radios == ["r"],
-    ),
-    (
-        "pins restored",
-        |l| {
-            let albums = vec!["a".into()];
-            let p = Pins {
-                albums,
-                ..Default::default()
-            };
-            l.restore_pins(&p).unwrap()
-        },
-        |l| l.pins().albums == ["a"],
     ),
     (
         "playlist",
@@ -108,10 +89,7 @@ const CASES: [Case; 19] = [
     ),
     (
         "playlists restored",
-        |l| {
-            l.restore_playlists(&[playlist("x"), playlist("y")])
-                .unwrap()
-        },
+        |l| restore_playlists(l, &["x", "y"]),
         |l| l.playlists().len() == 3,
     ),
     (
@@ -130,12 +108,22 @@ const CASES: [Case; 19] = [
         |l| l.ratings().get("t1") == Some(&4),
     ),
     (
-        "ratings restored",
+        "backup restored",
         |l| {
-            let ratings = [("t2".to_string(), 5), ("t3".to_string(), 1)];
-            l.restore_ratings(&ratings.into()).unwrap()
+            let files = [
+                ("data/ratings.json".into(), br#"{"t2":5}"#.to_vec()),
+                (
+                    "data/bookmarks.json".into(),
+                    serde_json::to_vec(&[bookmark("t1"), bookmark("t2")]).unwrap(),
+                ),
+            ];
+            let backup = UserBackup::read(&files).unwrap();
+            drop(l.restore_user_data(backup).unwrap())
         },
-        |l| l.ratings() == [("t2".to_string(), 5), ("t3".to_string(), 1)].into(),
+        |l| {
+            let ids: Vec<_> = l.bookmarks().into_iter().map(|b| b.track_id).collect();
+            ids == ["t1", "t2"] && l.ratings() == [("t2".to_string(), 5)].into()
+        },
     ),
     (
         "bookmark",
@@ -146,17 +134,6 @@ const CASES: [Case; 19] = [
         "bookmark deleted",
         |l| l.delete_bookmark("old").unwrap(),
         |l| l.bookmarks().is_empty(),
-    ),
-    (
-        "bookmarks restored",
-        |l| {
-            l.restore_bookmarks(&[bookmark("t1"), bookmark("t2")])
-                .unwrap()
-        },
-        |l| {
-            let ids: Vec<_> = l.bookmarks().into_iter().map(|b| b.track_id).collect();
-            ids == ["t1", "t2"]
-        },
     ),
     (
         "app queue",
@@ -176,15 +153,9 @@ const CASES: [Case; 19] = [
         "history",
         |l| {
             l.record_plays(&[("t1", Some(10)), ("t2", Some(20))])
-                .unwrap();
-            let mut h = l.history(10);
-            h.push(HistoryEntry {
-                track_id: "t3".into(),
-                played_at: 5,
-            });
-            l.restore_history(&h).unwrap()
+                .unwrap()
         },
-        |l| l.history(10).len() == 3,
+        |l| l.history(10).len() == 2,
     ),
 ];
 
@@ -205,9 +176,9 @@ fn child() {
         t.id = "t1".into();
         t.finalize_keys();
         lib.upsert_track(&t).unwrap();
-        lib.restore_playlists(&[playlist("kept")]).unwrap();
+        restore_playlists(&lib, &["kept"]);
         lib.create_share(ShareKind::Track, "t1", "T", None).unwrap();
-        lib.restore_bookmarks(&[bookmark("old")]).unwrap();
+        lib.set_bookmark("old", 1, "").unwrap();
         lib.flush().unwrap();
     } else {
         let (_, change, _) = CASES.iter().find(|c| c.0 == case).unwrap();

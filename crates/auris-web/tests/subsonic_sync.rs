@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use auris_core::{AudioFormat, Codec, HistoryEntry, SmartRules, Track};
-use auris_library::Library;
+use auris_core::{AudioFormat, Codec, SmartRules, Track};
+use auris_library::{Library, UserBackup};
 use auris_player::PlayerEngine;
 use auris_sources::SourcesManager;
 use auris_updater::{Updater, UpdaterConfig};
@@ -365,11 +365,8 @@ async fn songs_albums_and_artists_send_what_auris_knows() {
     });
     let s = Server::start(&[full, lossy]).await;
     s.library.put_cover("full", b"picture").unwrap();
-    let play = HistoryEntry {
-        track_id: "full".into(),
-        played_at: 1_600_000_000,
-    };
-    s.library.restore_history(&[play]).unwrap();
+    let play = ("full", Some(1_600_000_000));
+    s.library.record_plays(&[play]).unwrap();
     let played = json!("2020-09-13T12:26:40Z");
 
     let song = s.ok("getSong", &[("id", "full")]).await["song"].take();
@@ -454,8 +451,9 @@ async fn a_playlist_says_when_it_changed() {
         p["created_at"] = json!(hour_ago);
         p.as_object_mut().unwrap().remove("changed_at");
     }
-    let stored: Vec<auris_core::Playlist> = serde_json::from_value(stored).unwrap();
-    s.library.restore_playlists(&stored).unwrap();
+    let file = ("data/playlists.json".into(), stored.to_string().into());
+    let backup = UserBackup::read(&[file]).unwrap();
+    s.library.restore_user_data(backup).unwrap();
 
     let age = async |id: &str| {
         let r = s.ok("getPlaylist", &[("id", id)]).await["playlist"].take();

@@ -12,11 +12,13 @@ auris-sources.workspace = true
 auris-player.workspace = true
 sled.workspace = true
 fs2.workspace = true
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 sha2.workspace = true
 tokio.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 tracing.workspace = true
 chrono.workspace = true
 uuid.workspace = true

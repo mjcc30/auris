@@ -204,82 +204,70 @@ impl Default for ZipWriter {
     }
 }
 
-/// Mini-lecteur ZIP (methode "stored" uniquement, produite par [`ZipWriter`]) :
-/// retourne la liste (nom, contenu) des entrees, avec verification CRC.
-/// Utilise pour la restauration de sauvegarde (#40).
+fn damaged(what: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, what.into())
+}
+
+/// `len` bytes from `at`: the numbers of a hostile file point anywhere.
+fn part(bytes: &[u8], at: usize, len: usize) -> io::Result<&[u8]> {
+    let end = at.checked_add(len);
+    end.and_then(|end| bytes.get(at..end))
+        .ok_or_else(|| damaged("zip truncated"))
+}
+
+fn u16_at(bytes: &[u8], at: usize) -> usize {
+    u16::from_le_bytes([bytes[at], bytes[at + 1]]).into()
+}
+
+fn u32_at(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+}
+
+/// Small ZIP reader for what [`ZipWriter`] writes ("stored" entries only):
+/// names and contents, with their CRC checked. Used by the restore of a backup
+/// (#40), so by a file of the user: it never holds more than the size of `bytes`.
 pub fn read_zip(bytes: &[u8]) -> io::Result<Vec<(String, Vec<u8>)>> {
-    if bytes.len() < 22 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "zip trop petit"));
-    }
-    // EOCD: on remonte depuis la fin (commentaire max 64 Ko + 22 octets d'EOCD).
-    let scan_from = bytes.len().saturating_sub(22 + 65_536);
-    let mut eocd = None;
-    let mut i = bytes.len() - 22;
-    loop {
-        if u32::from_le_bytes(bytes[i..i + 4].try_into().unwrap()) == SIG_EOCD {
-            eocd = Some(i);
-            break;
-        }
-        if i == scan_from {
-            break;
-        }
-        i -= 1;
-    }
-    let eocd =
-        eocd.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "EOCD introuvable"))?;
-    let count = u16::from_le_bytes(bytes[eocd + 10..eocd + 12].try_into().unwrap()) as usize;
-    let cd_off = u32::from_le_bytes(bytes[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
+    // the end record, behind a comment of 64 KB at most
+    let last = bytes
+        .len()
+        .checked_sub(22)
+        .ok_or_else(|| damaged("zip too small"))?;
+    let end = (last.saturating_sub(65_536)..=last)
+        .rev()
+        .find(|&i| u32_at(bytes, i) == SIG_EOCD)
+        .ok_or_else(|| damaged("zip without an end"))?;
+    let count = u16_at(bytes, end + 10);
+    let mut at = u32_at(bytes, end + 16) as usize;
     let mut out = Vec::with_capacity(count);
-    let mut p = cd_off;
+    let mut total = 0;
     for _ in 0..count {
-        if p + 46 > bytes.len()
-            || u32::from_le_bytes(bytes[p..p + 4].try_into().unwrap()) != SIG_CENTRAL
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "central directory corrompue",
-            ));
+        let entry = part(bytes, at, 46)?;
+        if u32_at(entry, 0) != SIG_CENTRAL {
+            return Err(damaged("zip directory damaged"));
         }
-        let method = u16::from_le_bytes(bytes[p + 10..p + 12].try_into().unwrap());
-        let crc = u32::from_le_bytes(bytes[p + 16..p + 20].try_into().unwrap());
-        let size = u32::from_le_bytes(bytes[p + 24..p + 28].try_into().unwrap()) as usize;
-        let nlen = u16::from_le_bytes(bytes[p + 28..p + 30].try_into().unwrap()) as usize;
-        let elen = u16::from_le_bytes(bytes[p + 30..p + 32].try_into().unwrap()) as usize;
-        let local_off = u32::from_le_bytes(bytes[p + 42..p + 46].try_into().unwrap()) as usize;
-        let name = String::from_utf8_lossy(&bytes[p + 46..p + 46 + nlen]).into_owned();
-        if method != METHOD_STORED {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("entree compressee non supportee: {name}"),
-            ));
+        let (name_len, extra_len) = (u16_at(entry, 28), u16_at(entry, 30));
+        let name = String::from_utf8_lossy(part(bytes, at + 46, name_len)?).into_owned();
+        if u16_at(entry, 10) != usize::from(METHOD_STORED) {
+            return Err(damaged(format!("compressed entry not supported: {name}")));
         }
-        let l = local_off;
-        if l + 30 > bytes.len()
-            || u32::from_le_bytes(bytes[l..l + 4].try_into().unwrap()) != SIG_LOCAL
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "local header corrompu",
-            ));
+        let size = u32_at(entry, 24) as usize;
+        // entries on top of each other would make a small file a large one
+        total = size.saturating_add(total);
+        if total > bytes.len() {
+            return Err(damaged("zip entries larger than the file"));
         }
-        let lnlen = u16::from_le_bytes(bytes[l + 26..l + 28].try_into().unwrap()) as usize;
-        let lelen = u16::from_le_bytes(bytes[l + 28..l + 30].try_into().unwrap()) as usize;
-        let data_off = l + 30 + lnlen + lelen;
-        if data_off + size > bytes.len() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "donnees tronquees",
-            ));
+        let start = u32_at(entry, 42) as usize;
+        let local = part(bytes, start, 30)?;
+        if u32_at(local, 0) != SIG_LOCAL {
+            return Err(damaged("zip entry damaged"));
         }
-        let data = bytes[data_off..data_off + size].to_vec();
-        if crc32(&data) != crc {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("crc invalide pour {name}"),
-            ));
+        let start = start + 30 + u16_at(local, 26) + u16_at(local, 28);
+        let data = part(bytes, start, size)?;
+        if crc32(data) != u32_at(entry, 16) {
+            return Err(damaged(format!("wrong checksum for {name}")));
         }
-        out.push((name, data));
-        p += 46 + nlen + elen;
+        out.push((name, data.to_vec()));
+        at += 46 + name_len + extra_len;
     }
     Ok(out)
 }
@@ -337,5 +325,38 @@ mod tests {
         z.add_file("François - Été.flac", b"x");
         let files = read_zip(&z.finish()).unwrap();
         assert_eq!(files[0].0, "François - Été.flac");
+    }
+
+    #[test]
+    fn a_damaged_zip_is_an_error_1165() {
+        let mut z = ZipWriter::new();
+        z.add_file("a.json", b"{}");
+        z.add_file("b.json", &[7; 300]);
+        let zip = z.finish();
+        for len in 0..zip.len() {
+            assert!(read_zip(&zip[..len]).is_err(), "cut at {len}");
+        }
+        // any wrong byte: an answer, never a panic
+        for at in 0..zip.len() {
+            for wrong in [0, 0x7f, 0xff] {
+                let mut zip = zip.clone();
+                zip[at] = wrong;
+                let _ = read_zip(&zip);
+            }
+        }
+    }
+
+    #[test]
+    fn entries_on_top_of_each_other_are_refused_1165() {
+        let mut z = ZipWriter::new();
+        z.add_file("a", &[0; 100_000]);
+        let again = Central {
+            name: b"b".to_vec(),
+            crc: z.entries[0].crc,
+            size: z.entries[0].size,
+            offset: 0,
+        };
+        z.entries.push(again);
+        assert!(read_zip(&z.finish()).is_err());
     }
 }

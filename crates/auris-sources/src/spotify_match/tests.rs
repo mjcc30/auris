@@ -298,6 +298,96 @@ fn remember_checks_the_track_and_the_copy_832() {
     assert_eq!(store.get(&key), None);
 }
 
+/// A file can be moved, or on a NAS that is off: the title still plays, and the
+/// choice stays for the day the file is back.
+#[tokio::test]
+async fn a_chosen_file_that_is_missing_gives_way_to_a_search_1165() {
+    let dir = std::env::temp_dir().join(format!("auris-choice-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("found.flac"), b"found").unwrap();
+    let mut music = auris_core::Source::new_local("music", dir.to_str().unwrap());
+    music.id = "music".into();
+    let (m, store) = manager_with_store(vec![music]);
+    let key = format!("spotify:track:{ID}");
+    // what a search would find
+    let search = |uri: &str| {
+        m.spotify_cache
+            .lock()
+            .unwrap()
+            .insert(key.clone(), uri.into())
+    };
+    let read = async |chosen: &str| {
+        store.set(&key, chosen).unwrap();
+        let mut file = m.open_uri(&key).await?;
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+        Ok::<_, AurisError>(text)
+    };
+    for chosen in ["src://music/gone.flac", "src://removed/gone.flac"] {
+        search("src://music/found.flac");
+        assert_eq!(read(chosen).await.unwrap(), "found", "{chosen}");
+        assert_eq!(store.get(&key).as_deref(), Some(chosen));
+    }
+    // the file is back
+    std::fs::write(dir.join("gone.flac"), b"chosen").unwrap();
+    assert_eq!(read("src://music/gone.flac").await.unwrap(), "chosen");
+    // the copy that was found is gone too: looked up again next time
+    search("src://music/gone too.flac");
+    assert!(read("src://removed/gone.flac").await.is_err());
+    assert!(m.spotify_cache.lock().unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The chosen file is gone, and the copy found instead is on Deezer, which has
+/// a search of its own: each search waits for its turn, no opening holds it.
+#[tokio::test]
+async fn a_missing_file_gives_way_to_a_copy_on_deezer_1165_1170() {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let dir = std::env::temp_dir().join(format!("auris-join-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("full.flac"), b"full").unwrap();
+    let mut music = auris_core::Source::new_local("music", dir.to_str().unwrap());
+    music.id = "music".into();
+    let mut deezer = local("dz");
+    deezer.kind = SourceKind::Deezer;
+    let (m, store) = manager_with_store(vec![music, deezer]);
+    let key = format!("spotify:track:{ID}");
+    store.set(&key, "src://music/gone.flac").unwrap();
+    // what the searches would find
+    let found = |of: &str, copy: &str| {
+        let mut known = m.spotify_cache.lock().unwrap();
+        known.insert(of.into(), copy.into());
+    };
+    found("src://dz/track/1", "src://music/full.flac");
+
+    // the second search waits for its turn: another one starts after the first
+    found(&key, "src://music/full.flac");
+    let first = m.spotify_resolving.lock().await;
+    let mut opening = std::pin::pin!(m.open_uri(&key));
+    let mut other = std::pin::pin!(m.spotify_resolving.lock());
+    let short = Duration::from_millis(50);
+    assert!(timeout(short, &mut opening).await.is_err());
+    assert!(timeout(short, &mut other).await.is_err());
+    drop(first);
+    let long = Duration::from_secs(1);
+    let (running, early) = tokio::join!(other, timeout(long, &mut opening));
+    assert!(early.is_err(), "searched during another search");
+    drop(running);
+    let opened = timeout(Duration::from_secs(5), opening).await;
+    assert!(opened.expect("its turn never comes").is_ok());
+
+    found(&key, "src://dz/track/1");
+    let opened = timeout(Duration::from_secs(5), m.open_uri(&key)).await;
+    let mut file = opened.expect("it waits for itself").unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+    assert_eq!(text, "full");
+    drop(file);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The link is played and remembered whole, but never logged whole.
 #[tokio::test]
 async fn the_chosen_link_is_logged_without_its_private_parts_1039() {

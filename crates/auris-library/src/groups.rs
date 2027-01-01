@@ -14,9 +14,10 @@ use crate::covers::CoverStore;
 use crate::disk::Tree;
 use crate::index::{album_key_of, merge_album_credits};
 use crate::migrate::{COPY_FREE_BYTES, room};
+use crate::relink::groups_without_tracks;
 use crate::{
     Memos, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_FAVS, TREE_PINS,
-    TREE_RATINGS, TREE_SHARES, TREE_TRACKS, dec, enc, se,
+    TREE_RATINGS, TREE_RESTORED, TREE_SHARES, TREE_TRACKS, dec, enc, se,
 };
 
 /// Repairs the entries of an existing library in the background: a scan can
@@ -68,10 +69,16 @@ pub(crate) fn regroup(store: &CoverStore, needed: u64) -> Result<usize> {
         albums.entry(&t.album_key).or_default().push(t);
         artists.entry(&t.artist_key).or_default().push(t);
     }
+    let artist_key = |a: &Artist| a.name.to_lowercase();
+    let (restored, no_longer) = groups_without_tracks(store, |album, artist| {
+        album.is_some_and(|a| albums.contains_key(&album_key_of(a)[..]))
+            || artist.is_some_and(|a| artists.contains_key(&artist_key(a)[..]))
+    })?;
     let ([album_entries, album_keys], moved) = plan(
         store,
         [TREE_ALBUMS, TREE_ALBUM_BY_KEY],
         &albums,
+        &restored,
         |old, on| {
             let a = album_of(old, on);
             (a.id.clone(), a)
@@ -83,12 +90,21 @@ pub(crate) fn regroup(store: &CoverStore, needed: u64) -> Result<usize> {
         store,
         [TREE_ARTISTS, TREE_ARTIST_BY_KEY],
         &artists,
+        &restored,
         |old, by| {
             let a = artist_of(old, by);
             (a.id.clone(), a)
         },
-        |a| a.name.to_lowercase(),
+        artist_key,
     )?;
+    let mut found = Changes {
+        tree: store.db.open_tree(TREE_RESTORED).map_err(se)?,
+        batch: Batch::default(),
+        count: no_longer.len(),
+    };
+    no_longer
+        .iter()
+        .for_each(|id| found.batch.remove(id.as_bytes()));
 
     let _keeping = store.keeping.lock_or_recover();
     let changes = [
@@ -108,6 +124,7 @@ pub(crate) fn regroup(store: &CoverStore, needed: u64) -> Result<usize> {
         album_keys,
         artist_entries,
         artist_keys,
+        found,
     ];
     let count = changes.iter().map(|c| c.count).sum();
     if count > 0 {
@@ -185,11 +202,13 @@ fn rewrite<T: serde::Serialize + serde::de::DeserializeOwned>(
 }
 
 /// What to write so that the first tree has one entry per group, and the second
-/// one its id by key. `make` gives the entry of a group from the stored one.
+/// one its id by key. `make` gives the entry of a group from the stored one. The
+/// entries `restored` stay, though no track has their key.
 fn plan<T: serde::Serialize + serde::de::DeserializeOwned>(
     store: &CoverStore,
     trees: [&str; 2],
     groups: &Groups,
+    restored: &HashSet<String>,
     make: impl Fn(Option<T>, &[&Track]) -> (String, T),
     key_of: impl Fn(&T) -> String,
 ) -> Result<([Changes; 2], Moved)> {
@@ -198,12 +217,18 @@ fn plan<T: serde::Serialize + serde::de::DeserializeOwned>(
     // an entry whose key no track has any more can be the one of a group under
     // the key of an older Auris (#559)
     let (mut own, mut left) = (HashMap::new(), HashMap::new());
+    let (mut entries, mut ids) = (HashMap::new(), HashMap::new());
     for entry in &by_key {
         let (key, id) = entry.map_err(se)?;
         let Some(v) = by_id.get(dec::<String>(&id)?).map_err(se)? else {
             continue;
         };
         let Ok(old) = dec::<T>(&v) else { continue };
+        if restored.contains(&dec::<String>(&id)?) {
+            ids.insert(key.to_vec(), id.to_vec());
+            entries.insert(dec::<String>(&id)?.into_bytes(), v.to_vec());
+            continue;
+        }
         let key = String::from_utf8_lossy(&key).into_owned();
         if groups.contains_key(&key[..]) {
             own.insert(key, old);
@@ -211,7 +236,6 @@ fn plan<T: serde::Serialize + serde::de::DeserializeOwned>(
             left.entry(key_of(&old)).or_insert(old);
         }
     }
-    let (mut entries, mut ids) = (HashMap::new(), HashMap::new());
     for (key, tracks) in groups {
         let old = own.remove(*key).or_else(|| left.remove(*key));
         let (id, new) = make(old, tracks);

@@ -279,6 +279,33 @@ playback pauses (one-shot); at wake time, playback resumes
 The equalizer is applied in the audio callback (RBJ biquads, before the volume gain),
 on the local DAC as in "Play here", and hot-updates without a glitch.
 
+### Backup and restore (#40, #1165)
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/settings/backup` | ZIP of `config.toml`, the settings, the user data and the records of what it names |
+| POST | `/api/settings/restore` | body = that ZIP, 64 MiB at most (413 above) |
+| POST | `/api/settings/backup/webdav` | `{url, name?, user?, password?}`: sends the ZIP to a WebDAV folder |
+| POST | `/api/settings/restore/webdav` | `{url, user?, password?}`: restores a ZIP fetched from WebDAV |
+
+A restore is one change: everything is checked first, and an error leaves `config.toml` and the
+library as they were. One that a crash cuts is finished by the next start before it answers any
+request; if it cannot (full disk), the restore is undone and this start fails with the reason: the
+next one is a normal one. It answers `{files, restored, config_restored, entries, message}`:
+
+- `entries` counts, for each kind (`playlists`, `favorites`, `history`…), the entries `saved`,
+  those `waiting` for a scan to find their file, and those `not_found`: nothing says what they
+  are. Their track had left the library, or the backup was made before 0.9.2 on another install.
+- `message` is a sentence for the user when some entries have no music here, else `null`.
+
+A track is found by its id, then by its address, then by its tags: same title, artist, album, disc
+and track number, and same length within 2 s. Among those, a file of the same size is the same
+file, moved. Else the only file of the same format is taken; when there are two, none is. A file
+is only looked for elsewhere when its own source is no longer declared, here or in the restored
+`config.toml`, or was scanned to its end, has files and does not have this one: a NAS that is off
+keeps its tracks. A file chosen for a Spotify track follows in the same way; while it is missing,
+the track plays from a search.
+
 ## Bluetooth output (#34)
 
 Device management goes through BlueZ `bluetoothctl` on Linux (binary

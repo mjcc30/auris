@@ -63,15 +63,13 @@ impl Library {
             changed_at: None,
             rules,
         };
-        self.store_playlists(std::slice::from_ref(&p))?;
+        self.store_playlist(&p)?;
         Ok(p)
     }
 
-    /// Writes playlists and tells who waits for it. Call it with `keeping` held.
-    fn store_playlists(&self, ps: &[Playlist]) -> Result<()> {
-        let record = |p: &Playlist| Ok((p.id.clone(), Some(enc(p)?)));
-        let records: Result<Vec<_>> = ps.iter().map(record).collect();
-        self.tree(TREE_PLAYLISTS).save(records?)?;
+    /// Writes a playlist and tells who waits for it. Call it with `keeping` held.
+    fn store_playlist(&self, p: &Playlist) -> Result<()> {
+        self.tree(TREE_PLAYLISTS).save([(&p.id, Some(enc(p)?))])?;
         self.changes.playlists();
         Ok(())
     }
@@ -95,7 +93,7 @@ impl Library {
         }
         edit(&mut p)?;
         p.changed_at = Some(chrono::Utc::now().timestamp());
-        self.store_playlists(std::slice::from_ref(&p))?;
+        self.store_playlist(&p)?;
         Ok(Some(p))
     }
 
@@ -214,11 +212,5 @@ impl Library {
     /// filter (AND/OR), sort, limit.
     pub fn eval_smart(&self, rules: &SmartRules) -> Vec<Track> {
         eval_smart_tracks(self.tracks(), rules)
-    }
-
-    /// Adds/replaces playlists (backup restore).
-    pub fn restore_playlists(&self, ps: &[Playlist]) -> Result<()> {
-        let _keeping = self.keeping();
-        self.store_playlists(ps)
     }
 }

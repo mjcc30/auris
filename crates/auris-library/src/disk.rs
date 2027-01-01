@@ -6,6 +6,7 @@
 //! So the rest of the crate writes through `Index` and `Tree`, which refuse a
 //! write while there is still room for what sled does on its own afterwards.
 
+use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,7 @@ use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
 use auris_core::{MutexExt, Result};
+use sled::transaction::{TransactionError, Transactional};
 use sled::{Batch, IVec};
 
 use crate::blobs::Blobs;
@@ -198,6 +200,24 @@ impl Index {
         self.disk.check()
     }
 
+    /// `Tree::save` for several trees, as one change: all of it or nothing, also
+    /// after a crash.
+    pub(crate) fn save_all(&self, records: Records) -> Result<()> {
+        let (mut trees, mut new, mut old) = (Vec::new(), Vec::new(), Vec::new());
+        for (name, records) in records {
+            let tree = self.open_tree(name).map_err(se)?;
+            let (now, was) = tree.batches(records)?;
+            trees.push(tree.tree);
+            new.push(now);
+            old.push(was);
+        }
+        self.check().map_err(se)?;
+        apply_together(&trees, &new).map_err(se)?;
+        // any tree: they share one log
+        let tree = self.open_tree(crate::TREE_TRACKS).map_err(se)?;
+        tree.confirm(move || apply_together(&trees, &old))
+    }
+
     /// Keeps `RESERVE` for a later start, if there is plenty of room.
     pub(crate) fn keep_reserve(&self) {
         let file = self.disk.dir.join(RESERVE);
@@ -295,6 +315,17 @@ impl Tree {
         if records.peek().is_none() {
             return Ok(());
         }
+        let (new, old) = self.batches(records)?;
+        self.apply_batch(new).map_err(se)?;
+        let tree = self.tree.clone();
+        self.confirm(move || tree.apply_batch(old))
+    }
+
+    /// What writes `records`, and what puts back what they replace.
+    fn batches<K: AsRef<[u8]>>(
+        &self,
+        records: impl IntoIterator<Item = (K, Option<Vec<u8>>)>,
+    ) -> Result<(Batch, Batch)> {
         let (mut new, mut old) = (Batch::default(), Batch::default());
         for (key, value) in records {
             let key = key.as_ref();
@@ -307,19 +338,41 @@ impl Tree {
                 None => new.remove(key),
             }
         }
-        self.apply_batch(new).map_err(se)?;
+        Ok((new, old))
+    }
+
+    /// Returns once what was written is on disk, or calls `undo`.
+    fn confirm(&self, undo: impl FnOnce() -> sled::Result<()> + Send + 'static) -> Result<()> {
         waiting(|| {
             flush(&self.tree, &self.disk.blobs, SAVE_LIMIT).inspect_err(|e| {
                 tracing::warn!("library: change not saved: {e}");
                 // without `check`, and with a limit: sled may be what failed
-                let tree = self.tree.clone();
-                let undone = within(UNDO_LIMIT, move || tree.apply_batch(old).map_err(se));
-                if let Err(e) = undone {
+                if let Err(e) = within(UNDO_LIMIT, move || undo().map_err(se)) {
                     tracing::warn!("library: change not undone: {e}");
                 }
             })
         })
     }
+}
+
+/// Key, and new value or `None` to remove it.
+pub(crate) type Record = (Vec<u8>, Option<Vec<u8>>);
+/// What to write in each tree, by its name.
+pub(crate) type Records = BTreeMap<&'static str, Vec<Record>>;
+
+/// sled writes a transaction as one batch of its log, whatever its trees: a
+/// start after a crash finds it whole, or stops reading before it.
+fn apply_together(trees: &[sled::Tree], batches: &[Batch]) -> sled::Result<()> {
+    let done = trees.transaction(|trees| {
+        for (tree, batch) in trees.iter().zip(batches) {
+            tree.apply_batch(batch)?;
+        }
+        Ok(())
+    });
+    done.map_err(|e: TransactionError<()>| match e {
+        TransactionError::Storage(e) => e,
+        TransactionError::Abort(()) => sled::Error::Unsupported("transaction aborted".into()),
+    })
 }
 
 /// Runs what waits for the disk, or for a lock held meanwhile. The other tasks
