@@ -86,6 +86,34 @@ fn a_lost_picture_does_not_cost_the_track_1166() {
     assert_eq!(f.lib.track_count(), 2);
 }
 
+/// A folder played during a scan does not wait for the batch being stored.
+#[test]
+fn tracks_already_stored_wait_for_no_change_1166() {
+    let Fixture { lib, .. } = &fixture();
+    let stored = Track::new("src://s/1.mp3".into(), "s".into());
+    lib.upsert_track(&stored).unwrap();
+    // the same track, met under another id
+    let mut again = stored.clone();
+    again.id = "other".into();
+    std::thread::scope(|s| {
+        let scan = lib.store.change().unwrap();
+        let (done, is_done) = std::sync::mpsc::channel();
+        s.spawn(move || {
+            lib.upsert_tracks([&mut again]).unwrap();
+            done.send(again.id).unwrap();
+        });
+        let id = is_done.recv_timeout(Duration::from_secs(5));
+        drop(scan);
+        assert_eq!(id, Ok(stored.id));
+    });
+    let renamed = Track {
+        title: "New".into(),
+        ..lib.get_by_uri("src://s/1.mp3").unwrap()
+    };
+    lib.upsert_track(&renamed).unwrap();
+    assert_eq!(lib.get_by_uri(&renamed.uri).unwrap().title, "New");
+}
+
 /// Played again from an online catalogue: its favorite and playlists stay its own.
 #[test]
 fn a_track_met_again_keeps_its_id_1166() {

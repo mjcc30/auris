@@ -291,7 +291,7 @@ fn keep_last<T>(list: &mut Vec<T>, count: usize) {
 impl Library {
     /// The user data as the files of a backup, by name.
     pub fn user_backup(&self) -> Result<Vec<(&'static str, Vec<u8>)>> {
-        let view = self.store.view()?;
+        let view = self.store.long_view()?;
         let mut data = view.user_data()?;
         // `relink::follow_choices` needs those of the files chosen for Spotify tracks
         let mut saved: HashSet<String> = data.tracks.iter().map(|t| t.id.clone()).collect();

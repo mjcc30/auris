@@ -33,7 +33,7 @@ crates/auris-core   modèles, erreurs, événements
 crates/auris-sources  backends: local, SMB2/3, HTTP(S) range, UPnP/DLNA
 crates/auris-player   décodage + moteur de lecture + sortie audio (cpal)
 crates/auris-store    port de stockage : adaptateur sled (utilisé), SQLite (pas encore)
-crates/auris-library  index embarqué (sled), scan, recherche
+crates/auris-library  index embarqué (par auris-store), scan, recherche
 crates/auris-web      API REST v1 + WebSocket + UI embarquée
 crates/auris-updater  self-update GitHub
 ```

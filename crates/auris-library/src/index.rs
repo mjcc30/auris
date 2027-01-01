@@ -1,6 +1,7 @@
 //! Writing the index outside a scan, and the keys of its albums.
 
 use auris_core::{Album, Result, Track};
+use auris_store::View;
 
 use crate::Library;
 use crate::groups::regroup_in;
@@ -19,7 +20,8 @@ impl Library {
         // before the change: what gives the tracks may ask the library
         let tracks: Vec<_> = tracks.into_iter().collect();
         // no wait for a scan that is writing
-        if tracks.is_empty() {
+        if let Some(ids) = self.read(|v| ids_if_stored(v, &tracks)) {
+            tracks.into_iter().zip(ids).for_each(|(t, id)| t.id = id);
             return Ok(());
         }
         let new = self.change(|c| {
@@ -64,6 +66,28 @@ impl Library {
         self.covers.sweep()?;
         Ok(gone)
     }
+}
+
+/// The ids of these tracks, if the index has each of them as it is.
+fn ids_if_stored(
+    view: &dyn View,
+    tracks: &[&mut Track],
+) -> auris_store::Result<Option<Vec<String>>> {
+    let mut ids = Vec::new();
+    for t in tracks {
+        let Some(old) = known(view.track_by_uri(&t.uri))? else {
+            return Ok(None);
+        };
+        let new = Track {
+            id: old.id.clone(),
+            ..(**t).clone()
+        };
+        match (serde_json::to_vec(&old), serde_json::to_vec(&new)) {
+            (Ok(a), Ok(b)) if a == b => ids.push(old.id),
+            _ => return Ok(None),
+        }
+    }
+    Ok(Some(ids))
 }
 
 pub(crate) fn album_key_of(a: &Album) -> String {
