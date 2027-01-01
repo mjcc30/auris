@@ -108,9 +108,18 @@ pub(crate) struct Batch {
     picture_bytes: usize,
     /// When the first of them was read.
     since: Option<Instant>,
+    /// `CoverStore::resets` when the scan began.
+    resets: u32,
 }
 
 impl Batch {
+    pub(crate) fn new(resets: u32) -> Self {
+        Batch {
+            resets,
+            ..Default::default()
+        }
+    }
+
     pub(crate) fn add(&mut self, file: Probed) {
         self.picture_bytes += file.picture.as_ref().map_or(0, |(_, bytes)| bytes.len());
         self.since.get_or_insert_with(Instant::now);
@@ -129,13 +138,17 @@ impl Batch {
             || self.time_left().is_zero()
     }
 
-    /// Stores the files as one change, and tells what became of each one.
+    /// Stores the files as one change, and tells what became of each one. Nothing
+    /// of a library that was reset since.
     pub(crate) fn store(&mut self, covers: &CoverStore) -> Vec<(String, Result<()>)> {
-        let files = std::mem::take(self).files;
+        let files = std::mem::replace(self, Batch::new(self.resets)).files;
         if files.is_empty() {
             return Vec::new();
         }
         let _writing = covers.writing();
+        if covers.resets() != self.resets {
+            return Vec::new();
+        }
         // a picture that cannot be written does not cost the track
         let pictures: Vec<Result<()>> = files
             .iter()

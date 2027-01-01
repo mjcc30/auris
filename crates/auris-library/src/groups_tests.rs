@@ -76,7 +76,10 @@ fn a_disk_without_room_is_not_written_939() {
     f.track("1", "One", |_| {});
     f.track("2", "Two", |_| {});
     let err = regroup(&*f.lib.store, u64::MAX).unwrap_err();
-    assert!(err.to_string().contains("free some space"), "{err}");
+    assert!(
+        err.to_string().to_lowercase().contains("free some space"),
+        "{err}"
+    );
     assert!(f.albums().is_empty() && f.lib.artists().is_empty());
 
     // an entry and its key, for each album and for the artist

@@ -18,22 +18,24 @@ use auris_core::MutexExt;
 use sled::transaction::{TransactionError, Transactional};
 use sled::{Batch, IVec};
 
-use crate::{Change, OldPictures, Result, Store, StoreError, View};
+use crate::{Change, OldPictures, Result, Store, StoreError, View, files};
 
 mod access;
 mod blobs;
 mod disk;
 mod index;
 mod pictures;
+mod salvage;
 mod snapshot;
 mod user;
 
 use access::Access;
 use blobs::Blobs;
-use disk::{Disk, available_bytes, flush, within};
+use disk::{Disk, flush, within};
 use pictures::Counting;
 
 pub use disk::FreeBytes;
+pub(crate) use disk::{available_bytes, room};
 
 /// What the store writes in the data folder.
 pub const DATA_DIRS: [&str; 3] = [pictures::INDEX_DIR, pictures::COPY_DIR, pictures::OLD_DIR];
@@ -123,6 +125,9 @@ pub(crate) struct SledStore {
     writer: Mutex<()>,
     /// Folder of the index before #935, if its pictures still have to move.
     old: PathBuf,
+    data_dir: PathBuf,
+    /// Reads go around what is damaged, see `salvage`.
+    salvage: bool,
 }
 
 /// What a thread left behind by `within` needs too.
@@ -168,6 +173,19 @@ impl SledStore {
             shared: Arc::new(shared),
             writer: Mutex::new(()),
             old: data_dir.join(pictures::OLD_DIR),
+            data_dir: data_dir.to_path_buf(),
+            salvage: false,
+        })
+    }
+
+    /// A copy made to be converted: everything that can be read is given, what
+    /// cannot is `Damaged`.
+    pub(crate) fn copy(data_dir: &Path) -> Result<Self> {
+        let db = pictures::open_index(data_dir, 0)?;
+        let store = Self::on(db, data_dir, None)?;
+        Ok(SledStore {
+            salvage: true,
+            ..store
         })
     }
 
@@ -301,6 +319,12 @@ impl Store for SledStore {
 
     fn old_pictures(&self) -> Option<&dyn OldPictures> {
         Some(self)
+    }
+
+    /// sled goes on in memory until the end of Auris, and the next start finds
+    /// nothing.
+    fn reset(&self) -> Result<()> {
+        files::remove_all(&self.data_dir)
     }
 }
 

@@ -54,17 +54,17 @@ impl Library {
 
     /// Resolved favorite tracks (unknown IDs are ignored).
     pub fn favorite_tracks(&self) -> Vec<Track> {
-        self.read(|v| resolved(v, &v.favorites()?.tracks, |v, id| v.track(id)))
+        self.read_list(|v| resolved(v, &v.favorites()?.tracks, |v, id| v.track(id)))
     }
 
     /// Resolved favorite albums.
     pub fn favorite_albums(&self) -> Vec<Album> {
-        self.read(|v| resolved(v, &v.favorites()?.albums, |v, id| v.album(id)))
+        self.read_list(|v| resolved(v, &v.favorites()?.albums, |v, id| v.album(id)))
     }
 
     /// Resolved favorite artists.
     pub fn favorite_artists(&self) -> Vec<Artist> {
-        self.read(|v| resolved(v, &v.favorites()?.artists, |v, id| v.artist(id)))
+        self.read_list(|v| resolved(v, &v.favorites()?.artists, |v, id| v.artist(id)))
     }
 
     // ---------- pins (#70) ----------
@@ -91,11 +91,11 @@ impl Library {
 
     /// Resolved pinned albums (pin order, unknown IDs ignored).
     pub fn pinned_albums(&self) -> Vec<Album> {
-        self.read(|v| resolved(v, &v.pins()?.albums, |v, id| v.album(id)))
+        self.read_list(|v| resolved(v, &v.pins()?.albums, |v, id| v.album(id)))
     }
 
     /// Resolved pinned playlists (pin order).
     pub fn pinned_playlists(&self) -> Vec<Playlist> {
-        self.read(|v| resolved(v, &v.pins()?.playlists, |v, id| v.playlist(id)))
+        self.read_list(|v| resolved(v, &v.pins()?.playlists, |v, id| v.playlist(id)))
     }
 }

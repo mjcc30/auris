@@ -138,7 +138,7 @@ async fn stream_cache_status_and_clear() {
         .unwrap();
     assert_eq!(cleared["bytes"], 0);
     assert_eq!(cleared["files"], 0);
-    std::fs::remove_dir_all(&f.root).unwrap();
+    let _ = std::fs::remove_dir_all(&f.root); // on Windows, an open file stays
 }
 
 #[tokio::test]
@@ -265,7 +265,7 @@ async fn reset_exige_confirmation_puis_vide_la_bibliotheque() {
         .await
         .unwrap();
     assert_eq!(r.status(), 400);
-    assert!(f.root.join("library").exists());
+    assert!(f.root.join("library").exists() || f.root.join("library.sqlite").exists());
     assert!(f.root.join("library-covers").exists());
 
     let r = http

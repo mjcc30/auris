@@ -202,6 +202,9 @@ async fn a_reset_opens_it_and_a_restore_follows_the_backup_1087() {
     assert_eq!(settings["network"]["subsonic_server"], true);
     assert_eq!(settings["network"]["mpd_server"], true);
 
+    // Auris is started again after a reset: sled refuses every change until then
+    let server = Server::start().await;
+    server.state.apply_mpd(true);
     let mut saved = settings.clone();
     saved["network"]["mpd_server"] = json!(false);
     let mut zip = ZipWriter::new();

@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use auris_core::{MutexExt, PlayStatus, PlayerState, Queue, RepeatMode, WsEvent, json_store};
+use auris_core::{
+    MutexExt, PlayStatus, PlayerState, Queue, RepeatMode, Track, WsEvent, json_store,
+};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -52,6 +54,20 @@ impl SavedQueue {
             shuffle: st.shuffle,
             repeat: st.repeat,
             shuffle_order,
+        }
+    }
+
+    /// Gives the tracks the ids the library has now.
+    fn rename(&mut self, new_id: impl Fn(&Track) -> Option<String>) {
+        let ids: Vec<_> = self.tracks.iter().map(new_id).collect();
+        if ids.iter().any(Option::is_some) {
+            let tracks = self.tracks.iter().cloned().zip(ids);
+            self.tracks = tracks
+                .map(|(t, id)| Track {
+                    id: id.unwrap_or_else(|| t.id.clone()),
+                    ..t
+                })
+                .collect();
         }
     }
 
@@ -206,8 +222,13 @@ fn load(path: &Path) -> Option<SavedQueue> {
 
 /// Restores the saved queue, paused, and keeps it saved from now on.
 /// `None` when `queue.json` could not be read (nothing is saved then).
-pub fn restore(engine: &PlayerEngine, path: PathBuf) -> Option<QueueSaver> {
-    let saved = load(&path)?;
+pub fn restore(
+    engine: &PlayerEngine,
+    path: PathBuf,
+    new_id: impl Fn(&Track) -> Option<String>,
+) -> Option<QueueSaver> {
+    let mut saved = load(&path)?;
+    saved.rename(new_id);
     if !saved.tracks.is_empty() {
         engine.restore_queue(saved);
     }
@@ -217,7 +238,6 @@ pub fn restore(engine: &PlayerEngine, path: PathBuf) -> Option<QueueSaver> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use auris_core::Track;
 
     fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("auris-queue-{tag}-{}", std::process::id()));
@@ -233,6 +253,21 @@ mod tests {
                 ..Track::new(format!("src://nas/album/{i:02}.flac"), "nas".into())
             })
             .collect()
+    }
+
+    /// Two records of one file can have become one (#1166).
+    #[test]
+    fn a_saved_track_takes_the_id_the_library_has_for_it() {
+        let mut saved = SavedQueue {
+            tracks: ten_tracks(),
+            ..SavedQueue::default()
+        };
+        let before: Vec<_> = saved.tracks.iter().map(|t| t.id.clone()).collect();
+        saved.rename(|t| t.uri.ends_with("/03.flac").then(|| "kept".into()));
+        for (i, (t, old)) in saved.tracks.iter().zip(&before).enumerate() {
+            assert_eq!(t.id, if i == 3 { "kept" } else { old });
+            assert_eq!(t.title, format!("t{i}"));
+        }
     }
 
     fn paused_state() -> PlayerState {

@@ -9,7 +9,7 @@ use auris_core::{
     Album, Artist, AurisError, DecadeFacet, GenreFacet, MatchOverrides, MutexExt, Result, Track,
 };
 use auris_sources::SourcesManager;
-use auris_store::{FreeBytes, Store};
+use auris_store::Store;
 
 use crate::store::known;
 
@@ -46,11 +46,9 @@ pub use scan::{ScanPhase, ScanStatus};
 pub use search::SEARCH_CAP;
 pub use smart::eval_smart_tracks;
 
-/// What the library writes in the data directory, for a factory reset.
-pub const DATA_DIRS: [&str; 4] = {
-    let [index, copy, old] = auris_store::DATA_DIRS;
-    [index, copy, old, covers::COVERS_DIR]
-};
+/// `sqlite` keeps the library in SQLite, converted from sled at the first start
+/// that has it. Not set: sled. It goes away once SQLite is the default (#1166).
+const STORE_VAR: &str = "AURIS_LIBRARY_STORE";
 
 /// Memoization of aggregated lists: avoids re-reading/sorting/decoding the whole
 /// index on every UI request (16k tracks = several tens of ms, felt as
@@ -83,16 +81,23 @@ fn enc<T: serde::Serialize>(v: &T) -> Result<Vec<u8>> {
 impl Library {
     /// Opens (or creates) the library in `data_dir`.
     pub fn open(data_dir: &Path, sources: Arc<SourcesManager>) -> Result<Self> {
-        Self::open_on(data_dir, sources, None)
+        let wanted = std::env::var(STORE_VAR).unwrap_or_default();
+        let store = match wanted.as_str() {
+            "sqlite" => auris_store::open_library(data_dir, &mut |picture| {
+                covers::keep(&data_dir.join(covers::COVERS_DIR), picture)
+            })?,
+            _ => {
+                if !wanted.is_empty() {
+                    tracing::warn!("{STORE_VAR}={wanted} is unknown: the library stays on sled");
+                }
+                auris_store::open_sled(data_dir, None)?
+            }
+        };
+        Self::on(store, data_dir, sources)
     }
 
-    /// `free` replaces the reading of the free space of the disk.
-    fn open_on(
-        data_dir: &Path,
-        sources: Arc<SourcesManager>,
-        free: Option<FreeBytes>,
-    ) -> Result<Self> {
-        let store: Arc<dyn Store> = auris_store::open_sled(data_dir, free)?.into();
+    fn on(store: Box<dyn Store>, data_dir: &Path, sources: Arc<SourcesManager>) -> Result<Self> {
+        let store: Arc<dyn Store> = store.into();
         let covers = Arc::new(covers::CoverStore::open(data_dir, store.clone())?);
         let choices: Arc<dyn MatchOverrides> =
             Arc::new(match_overrides::StoredChoices(store.clone()));
@@ -110,6 +115,14 @@ impl Library {
             changes: Default::default(),
             _match_overrides: choices,
         })
+    }
+
+    /// Factory reset: the next start finds an empty library. A scan in progress
+    /// stores nothing more.
+    pub fn reset(&self) -> Result<()> {
+        self.covers.reset()?;
+        self.invalidate();
+        Ok(())
     }
 
     /// Invalidates all memos (index mutation: upsert, scan, purge…).

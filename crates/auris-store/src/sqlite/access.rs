@@ -104,6 +104,14 @@ impl<'a> Access<'a> {
         id.map_err(|e| StoreError::Damaged(format!("{}: {e}", table.name)))
     }
 
+    /// The first two columns of each row, without the checksum: see `id_of`.
+    pub(super) fn ids_and_keys(&self, table: &Table) -> Result<Vec<(String, String)>> {
+        let sql = format!("SELECT id,{} FROM {}", table.column(1), table.name);
+        let mut query = self.connection.prepare_cached(&sql).map_err(error)?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+        rows.and_then(Iterator::collect).map_err(error)
+    }
+
     /// Every row, in the order of the columns `order` if there are any. Those
     /// that are damaged are left out and counted.
     pub(super) fn each(

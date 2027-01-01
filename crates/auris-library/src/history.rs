@@ -54,12 +54,12 @@ impl Library {
 
     /// Recent entries (most recent first), limited to `limit`.
     pub fn history(&self, limit: usize) -> Vec<HistoryEntry> {
-        last(self.read(|v| v.history()), limit)
+        last(self.read_list(|v| v.history()), limit)
     }
 
     /// History resolved into full tracks (unknown IDs are ignored).
     pub fn history_tracks(&self, limit: usize) -> Vec<(Track, i64)> {
-        self.read(|v| {
+        self.read_list(|v| {
             let mut tracks = Vec::new();
             for e in last(v.history()?, limit) {
                 let track = known(v.track(&e.track_id))?;
@@ -74,7 +74,7 @@ impl Library {
     pub fn top_tracks(&self, artist: &str, count: usize) -> Vec<Track> {
         let artist = fold(artist);
         let mut plays: HashMap<String, usize> = HashMap::new();
-        for e in self.read(|v| v.history()) {
+        for e in self.read_list(|v| v.history()) {
             *plays.entry(e.track_id).or_default() += 1;
         }
         let ratings = self.ratings();
@@ -110,13 +110,13 @@ impl Library {
 
     /// Recent skips (most recent first), limited to `limit`.
     pub fn skips(&self, limit: usize) -> Vec<SkipEntry> {
-        last(self.read(|v| v.skips()), limit)
+        last(self.read_list(|v| v.skips()), limit)
     }
 
     /// Skip counts per track (track_id -> number of skips).
     pub fn skip_counts(&self) -> std::collections::BTreeMap<String, u32> {
         let mut m = std::collections::BTreeMap::new();
-        for e in self.read(|v| v.skips()) {
+        for e in self.read_list(|v| v.skips()) {
             *m.entry(e.track_id).or_insert(0) += 1;
         }
         m

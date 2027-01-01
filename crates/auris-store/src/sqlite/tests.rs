@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::sync::mpsc;
 
 use auris_core::FavKind;
@@ -162,6 +163,7 @@ fn a_commit_is_synced_and_the_settings_are_those_of_the_design() {
         assert_eq!(get("mmap_size"), 0);
         assert_eq!(get("page_size"), 4096);
         assert_eq!(get("query_only"), i64::from(i > 0));
+        assert_eq!(get("busy_timeout"), 10_000, "short at the opening only");
         let mode: String = c
             .pragma_query_value(None, "journal_mode", |r| r.get(0))
             .unwrap();
@@ -187,6 +189,55 @@ fn without_the_shared_memory_what_a_killed_auris_left_is_still_changed() {
     c.set_rating("b", 4).unwrap();
     c.commit().unwrap();
     assert_eq!(store.view().unwrap().ratings().unwrap().len(), 2);
+}
+
+/// On a disk that refuses the locks of SQLite.
+fn open_without_locks(dir: &Path) -> Result<Box<dyn Store>> {
+    open_sqlite(&refusing::folder(dir))
+}
+
+#[test]
+fn contract_without_locks() {
+    contract::suite(&open_without_locks);
+}
+
+#[test]
+fn kills_without_locks() {
+    let name = "sqlite::tests::kills_without_locks";
+    contract::kills(&open_without_locks, name, 20);
+}
+
+/// Without `LOCK` nothing would keep a second Auris away.
+#[test]
+fn without_any_lock_the_file_is_not_opened() {
+    let folder = Folder::new();
+    let dir = refusing::folder(&folder.0);
+    let mut lock = lock_folder(&dir).unwrap();
+    lock.held = false;
+    let refused = SqliteStore::open_locked(&dir, SETTINGS, lock).err();
+    assert!(
+        matches!(&refused, Some(StoreError::Io(m)) if m.contains(FILE) && m.contains("locks")),
+        "{refused:?}"
+    );
+}
+
+/// Its lock is not taken for that of a disk that refuses them all.
+#[test]
+fn another_program_that_writes_is_waited_for_a_moment_then_named() {
+    let folder = Folder::new();
+    drop(open_sqlite(&folder.0).unwrap());
+    let other = Connection::open(folder.0.join(FILE)).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let started = std::time::Instant::now();
+    let busy = open_sqlite(&folder.0).err();
+    assert!(
+        matches!(&busy, Some(StoreError::Busy(m)) if m.contains(FILE)),
+        "{busy:?}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(5));
+    other.execute_batch("ROLLBACK").unwrap();
+    drop(other);
+    assert!(open_sqlite(&folder.0).is_ok());
 }
 
 /// Both would wait here for ever if a reader waited for a writer.
@@ -256,7 +307,7 @@ fn a_second_auris_is_refused_until_the_first_one_ends() {
 fn a_program_being_started_does_not_keep_the_lock() {
     let folder = Folder::new();
     let store = SqliteStore::open(&folder.0, SETTINGS).unwrap();
-    let _copy = store._lock.0.try_clone().unwrap();
+    let _copy = store._lock.file.try_clone().unwrap();
     drop(store);
     assert!(open_sqlite(&folder.0).is_ok());
 }
@@ -408,17 +459,35 @@ fn an_error_of_sqlite_keeps_its_kind() {
     ));
 }
 
+/// Nothing of the library is left in the file, and what sled had beside it goes.
 #[test]
-fn a_folder_that_refuses_a_file_says_why() {
-    let error = |kind: ErrorKind| file_error(Path::new("library.lock"), &kind.into());
-    assert!(matches!(
-        error(ErrorKind::StorageFull),
-        StoreError::DiskFull(_)
-    ));
-    assert!(matches!(
-        error(ErrorKind::PermissionDenied),
-        StoreError::ReadOnly(_)
-    ));
-    let other = error(ErrorKind::NotFound);
-    assert!(matches!(other, StoreError::Io(m) if m.starts_with("library.lock: ")));
+fn a_reset_leaves_an_empty_library_to_the_next_start() {
+    let folder = Folder::new();
+    let store = open_sqlite(&folder.0).unwrap();
+    let text = "a secret of the user ".repeat(5000);
+    let mut c = store.change().unwrap();
+    c.set_bio("björk", &text).unwrap();
+    c.set_favorite(FavKind::Track, "t1", true).unwrap();
+    c.commit().unwrap();
+    let old = folder.0.join("library");
+    std::fs::create_dir_all(old.join("blobs")).unwrap();
+    std::fs::write(old.join("db"), "old").unwrap();
+    std::fs::create_dir(folder.0.join("library-convert")).unwrap();
+
+    store.reset().unwrap();
+    let empty = |store: &dyn Store| {
+        let v = store.view().unwrap();
+        assert!(v.favorites().unwrap().tracks.is_empty());
+        assert_eq!(v.bio("björk").unwrap(), None);
+    };
+    empty(&*store);
+    assert!(!old.exists() && !folder.0.join("library-convert").exists());
+    let busy = open_sqlite(&folder.0).err();
+    assert!(matches!(busy, Some(StoreError::Busy(_))), "{busy:?}");
+    drop(store);
+    let bytes = std::fs::read(folder.0.join(FILE)).unwrap();
+    let secret = b"a secret of the user";
+    assert!(!bytes.windows(secret.len()).any(|w| w == secret));
+    assert!(bytes.len() < text.len() * 2, "{} bytes", bytes.len());
+    empty(&*open_sqlite(&folder.0).unwrap());
 }

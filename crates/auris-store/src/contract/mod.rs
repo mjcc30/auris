@@ -14,6 +14,7 @@ mod changes;
 mod damage;
 mod full;
 mod index;
+mod kept;
 mod kills;
 mod regroup;
 mod user;
@@ -23,6 +24,7 @@ pub(crate) use damage::damages;
 pub(crate) use full::full;
 pub(crate) use index::damaged_track;
 pub(crate) use kills::kills;
+pub(crate) use user::sample;
 pub(crate) use wait::wait;
 
 pub(crate) type Open<'a> = &'a dyn Fn(&Path) -> Result<Box<dyn Store>>;
@@ -30,10 +32,12 @@ pub(crate) type Open<'a> = &'a dyn Fn(&Path) -> Result<Box<dyn Store>>;
 type Case = (&'static str, fn(&dyn Store));
 
 pub(crate) fn suite(open: Open) {
-    let cases: [Case; 15] = [
+    let cases: [Case; 18] = [
         ("tracks", index::tracks),
         ("albums and artists", index::albums_and_artists),
         ("kept about a track", index::kept_about_a_track),
+        ("everything kept", kept::each_kept),
+        ("an id without its record", kept::ids_of_lost_tracks),
         ("marks of a restore", index::marks_of_a_restore),
         ("room", full::room),
         ("favorites and pins", user::favorites_and_pins),
@@ -41,6 +45,7 @@ pub(crate) fn suite(open: Open) {
         ("records of the user", user::records),
         ("all the user data", user::replaced),
         ("named records", user::named_records),
+        ("factory reset", kept::reset),
         ("a dropped change", changes::dropped),
         ("one handle per thread", changes::one_handle_per_thread),
         ("no half change", changes::no_half_change),
@@ -111,11 +116,11 @@ fn json(v: &impl Serialize) -> serde_json::Value {
 
 /// The models have no `==`.
 #[track_caller]
-fn same(a: &impl Serialize, b: &impl Serialize) {
+pub(crate) fn same(a: &impl Serialize, b: &impl Serialize) {
     assert_eq!(json(a), json(b));
 }
 
-fn track(id: &str, uri: &str, artist: &str, album: &str) -> Track {
+pub(crate) fn track(id: &str, uri: &str, artist: &str, album: &str) -> Track {
     let mut t = Track::new(uri.into(), "music".into());
     t.id = id.into();
     // not the time of the test: two equal tracks stay equal
@@ -128,7 +133,7 @@ fn track(id: &str, uri: &str, artist: &str, album: &str) -> Track {
     t
 }
 
-fn album(id: &str, artist: &str, title: &str) -> Album {
+pub(crate) fn album(id: &str, artist: &str, title: &str) -> Album {
     Album {
         id: id.into(),
         title: title.into(),
@@ -143,7 +148,7 @@ fn album(id: &str, artist: &str, title: &str) -> Album {
     }
 }
 
-fn artist(id: &str, name: &str) -> Artist {
+pub(crate) fn artist(id: &str, name: &str) -> Artist {
     Artist {
         id: id.into(),
         name: name.into(),
