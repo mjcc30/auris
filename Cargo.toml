@@ -13,6 +13,7 @@ license = "AGPL-3.0-only"
 auris-core = { path = "crates/auris-core" }
 auris-player = { path = "crates/auris-player" }
 auris-sources = { path = "crates/auris-sources" }
+auris-store = { path = "crates/auris-store" }
 auris-library = { path = "crates/auris-library" }
 auris-web = { path = "crates/auris-web" }
 auris-updater = { path = "crates/auris-updater" }

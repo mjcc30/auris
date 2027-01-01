@@ -46,10 +46,6 @@ rules:
     never:
       select: {from: outside-store, to: database, via: production}
       reach: direct
-    exceptions:
-      - from: crate:auris-library
-        to: external:sled
-        reason: 'Temporary: the sled code moves behind the port in the next pull request of #1166.'
   - id: no-dependency-cycles
     description: The workspace crates form no dependency cycle.
     enforcement: required

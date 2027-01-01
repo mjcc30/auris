@@ -39,6 +39,8 @@ pub(super) const BIOS: Table = table("bios", &[KEY, "text TEXT NOT NULL"]);
 pub(super) const LOUDNESS: Table = table("loudness", &[TRACK_ID, "lufs REAL NOT NULL"]);
 /// The empty id says that the list is made.
 pub(super) const UNREAD_DEPTHS: Table = table("unread_depths", &[TRACK_ID]);
+pub(super) const RESTORED: Table = table("restored", &[ID]);
+pub(super) const UNREAD_SOURCES: Table = table("unread_sources", &[ID]);
 
 pub(super) const FAVORITES: Table = Table {
     unique: ", UNIQUE(kind, id)",
@@ -67,7 +69,7 @@ pub(super) const BOOKMARKS: Table = table("bookmarks", &[TRACK_ID, DATA]);
 pub(super) const APP_QUEUE: Table = table("app_queue", &[ID, DATA]);
 pub(super) const MATCH_CHOICES: Table = table("match_choices", &[KEY, "uri TEXT NOT NULL"]);
 
-pub(super) const INDEX: [Table; 7] = [
+pub(super) const INDEX: [Table; 9] = [
     TRACKS,
     ALBUMS,
     ARTISTS,
@@ -75,6 +77,8 @@ pub(super) const INDEX: [Table; 7] = [
     BIOS,
     LOUDNESS,
     UNREAD_DEPTHS,
+    RESTORED,
+    UNREAD_SOURCES,
 ];
 pub(super) const USER: [Table; 10] = [
     FAVORITES,

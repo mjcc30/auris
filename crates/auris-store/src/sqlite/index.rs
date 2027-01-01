@@ -6,7 +6,10 @@ use auris_core::{Album, Artist, Track};
 use rusqlite::types::ValueRef;
 
 use super::access::Access;
-use super::table::{ALBUMS, ARTISTS, BIOS, COVERS, LOUDNESS, Row, TRACKS, Table, UNREAD_DEPTHS};
+use super::table::{
+    ALBUMS, ARTISTS, BIOS, COVERS, LOUDNESS, RESTORED, Row, TRACKS, Table, UNREAD_DEPTHS,
+    UNREAD_SOURCES,
+};
 use crate::{Digest, IndexRead, IndexWrite, Result};
 
 const LISTED: &str = "";
@@ -25,6 +28,23 @@ impl Access<'_> {
         Ok(all)
     }
 
+    /// Ids of a table that has nothing else.
+    fn marked(&self, table: &Table) -> Result<HashSet<String>> {
+        let mut ids = HashSet::new();
+        self.each(table, "", &mut |row| {
+            ids.insert(row.get(0)?);
+            Ok(())
+        })?;
+        Ok(ids)
+    }
+
+    fn mark(&self, table: &Table, id: &str, on: bool) -> Result<()> {
+        match on {
+            true => self.put(table, &[id.into()]),
+            false => self.remove(table, &[(0, id)]).map(drop),
+        }
+    }
+
     pub(super) fn keyed_album(&self, id: &str) -> Result<Option<(String, Album)>> {
         self.find(&ALBUMS, &[(0, id)], keyed)
     }
@@ -41,6 +61,10 @@ impl IndexRead for Access<'_> {
 
     fn track_by_uri(&self, uri: &str) -> Result<Option<Track>> {
         self.find(&TRACKS, &[(1, uri)], |row| row.json(2))
+    }
+
+    fn track_id(&self, uri: &str) -> Result<Option<String>> {
+        self.id_of(&TRACKS, uri)
     }
 
     fn track_count(&self) -> Result<usize> {
@@ -121,6 +145,14 @@ impl IndexRead for Access<'_> {
         })?;
         Ok(listed.then_some(ids))
     }
+
+    fn restored(&self) -> Result<HashSet<String>> {
+        self.marked(&RESTORED)
+    }
+
+    fn unread_sources(&self) -> Result<HashSet<String>> {
+        self.marked(&UNREAD_SOURCES)
+    }
 }
 
 impl IndexWrite for Access<'_> {
@@ -173,5 +205,13 @@ impl IndexWrite for Access<'_> {
 
     fn remove_unread_depth(&mut self, track_id: &str) -> Result<()> {
         self.remove(&UNREAD_DEPTHS, &[(0, track_id)]).map(drop)
+    }
+
+    fn set_restored(&mut self, id: &str, on: bool) -> Result<()> {
+        self.mark(&RESTORED, id, on)
+    }
+
+    fn set_unread_source(&mut self, source_id: &str, on: bool) -> Result<()> {
+        self.mark(&UNREAD_SOURCES, source_id, on)
     }
 }

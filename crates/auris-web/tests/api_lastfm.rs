@@ -399,10 +399,11 @@ async fn musicbrainz_enrichit_api_infos() {
     assert_eq!(r2["musicbrainz"]["mbid"], "mbid-rec-1");
 
     // track without MBID -> artist+title search (fallback)
+    // the same file again: the library keeps the id it has (#1166)
     let t2 = make_track(&sid, "t1.wav", "Radiohead", "OK Computer", "Airbag", None);
     lib.upsert_track(&t2).unwrap();
     let r3: serde_json::Value = http
-        .get(format!("{base}/api/infos/{}", t2.id))
+        .get(format!("{base}/api/infos/{}", t.id))
         .send()
         .await
         .unwrap()

@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use auris_core::{AurisError, Playlist, Track, fold, totals};
+use auris_library::Songs;
 
 use super::commands::Ctx;
 use super::protocol::{Ack, CmdResult, Code, ack, bad, number, range, within};
@@ -26,11 +27,11 @@ fn taken() -> Ack {
 /// name and Auris can have several of one name: a number tells them apart, the
 /// oldest has none. MPD has no `/` in a name: M.A.L.P. takes it for a folder and
 /// then shows no playlist at all, so they see U+2215, which looks the same.
-fn named(ctx: &Ctx<'_>) -> Vec<(String, Playlist)> {
+fn named(playlists: Vec<Playlist>) -> Vec<(String, Playlist)> {
     let mut used = HashSet::new();
     let mut all: Vec<(String, Playlist)> = Vec::new();
     // the newest comes first
-    for p in ctx.state.library.playlists().into_iter().rev() {
+    for p in playlists.into_iter().rev() {
         let name = p.name.replace(['\n', '\r'], " ").replace('/', "\u{2215}");
         let mut shown = name.clone();
         let mut n = 1;
@@ -45,11 +46,15 @@ fn named(ctx: &Ctx<'_>) -> Vec<(String, Playlist)> {
 }
 
 fn find(ctx: &Ctx<'_>, name: &str) -> Option<Playlist> {
+    find_in(ctx.state.library.playlists(), name)
+}
+
+fn find_in(playlists: Vec<Playlist>, name: &str) -> Option<Playlist> {
     // Auris stores names without the spaces around them
     let name = name.trim();
     // no shown name has a `/`: with one, it is the name in the web page
     let real = name.contains('/');
-    let mut all = named(ctx).into_iter();
+    let mut all = named(playlists).into_iter();
     all.find(|(shown, p)| if real { &p.name } else { shown } == name)
         .map(|(_, p)| p)
 }
@@ -92,11 +97,15 @@ fn takes_songs(ctx: &Ctx<'_>, name: &str) -> CmdResult {
 }
 
 /// Changes the songs of a playlist, from what they are at that moment.
-fn edit(ctx: &Ctx<'_>, name: &str, change: impl FnOnce(&mut Playlist) -> CmdResult) -> CmdResult {
+fn edit(
+    ctx: &Ctx<'_>,
+    name: &str,
+    change: impl FnOnce(&mut Playlist, &Songs) -> CmdResult,
+) -> CmdResult {
     let id = existing(ctx, name)?.id;
-    let edited = ctx.state.library.edit_playlist(&id, None, |p| {
+    let edited = ctx.state.library.edit_playlist(&id, None, |p, songs| {
         has_own_songs(p)?;
-        change(p)
+        change(p, songs)
     });
     edited?.map(|_| ()).ok_or_else(unknown)
 }
@@ -108,18 +117,19 @@ fn recorded<'a>(
     songs: impl IntoIterator<Item = &'a Track>,
 ) -> CmdResult<Vec<String>> {
     let library = &ctx.state.library;
-    let mut ids = Vec::new();
-    for t in songs {
-        if library.has_track(&t.id) {
-            ids.push(t.id.clone());
-        } else if let Some(known) = library.get_by_uri(&t.uri) {
-            ids.push(known.id);
-        } else {
-            library.upsert_track(t)?;
-            ids.push(t.id.clone());
+    let mut songs: Vec<Track> = songs.into_iter().cloned().collect();
+    let mut new = Vec::new();
+    for t in &mut songs {
+        if library.track(&t.id).is_some() {
+            continue;
+        }
+        match library.get_by_uri(&t.uri) {
+            Some(known) => t.id = known.id,
+            None => new.push(t),
         }
     }
-    Ok(ids)
+    library.upsert_tracks(new)?;
+    Ok(songs.into_iter().map(|t| t.id).collect())
 }
 
 /// Adds to a playlist at a place, else at its end, and creates it if needed.
@@ -135,11 +145,11 @@ fn insert(ctx: &Ctx<'_>, name: &str, ids: Vec<String>, at: Option<usize>) -> Cmd
             return Ok(());
         }
     }
-    edit(ctx, name, |p| {
+    edit(ctx, name, |p, songs| {
         match at {
             None => p.track_ids.extend(ids),
-            Some(at) if at > library.song_count(p) => return Err(bad("Bad position")),
-            Some(at) => library.insert_songs(p, at, ids),
+            Some(at) if at > songs.count(p)? => return Err(bad("Bad position")),
+            Some(at) => songs.insert(p, at, ids)?,
         }
         Ok(())
     })
@@ -147,7 +157,7 @@ fn insert(ctx: &Ctx<'_>, name: &str, ids: Vec<String>, at: Option<usize>) -> Cmd
 
 /// `listplaylists`, also at the end of the top folder.
 pub(super) fn list(ctx: &mut Ctx<'_>) {
-    for (name, p) in named(ctx) {
+    for (name, p) in named(ctx.state.library.playlists()) {
         ctx.out.pair("playlist", name);
         let changed = p.changed_at.unwrap_or(p.created_at);
         ctx.out.date("Last-Modified", changed);
@@ -213,7 +223,7 @@ pub(super) fn save(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
         "append" | "replace" => {
             has_own_songs(&existing(ctx, name)?)?;
             let ids = recorded(ctx, queue.iter())?;
-            edit(ctx, name, |p| {
+            edit(ctx, name, |p, _| {
                 if mode == "replace" {
                     p.track_ids.clear();
                 }
@@ -241,9 +251,9 @@ pub(super) fn rename(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
         return Err(taken());
     }
     let id = existing(ctx, &args[0])?.id;
-    let renamed = ctx.state.library.edit_playlist(&id, None, |p| {
+    let renamed = ctx.state.library.edit_playlist(&id, None, |p, songs| {
         // once more: nothing else is written from here on
-        if find(ctx, name).is_some() {
+        if find_in(songs.playlists()?, name).is_some() {
             return Err(taken());
         }
         p.name = name.to_string();
@@ -284,10 +294,9 @@ pub(super) fn search_add(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
 
 /// `playlistdelete NAME POS`, or a range.
 pub(super) fn delete(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
-    let library = &ctx.state.library;
-    edit(ctx, &args[0], |p| {
-        let range = within(&args[1], library.song_count(p))?;
-        library.take_songs(p, range);
+    edit(ctx, &args[0], |p, songs| {
+        let range = within(&args[1], songs.count(p)?)?;
+        songs.take(p, range)?;
         Ok(())
     })
 }
@@ -299,20 +308,19 @@ pub(super) fn move_songs(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
     if range.end == usize::MAX {
         return Err(bad("Open-ended range not supported"));
     }
-    let library = &ctx.state.library;
-    edit(ctx, &args[0], |p| {
-        let len = library.song_count(p);
+    edit(ctx, &args[0], |p, songs| {
+        let len = songs.count(p)?;
         if range.end > len || to > len - range.len() {
             return Err(bad("Bad range"));
         }
-        let songs = library.take_songs(p, range);
-        library.insert_songs(p, to, songs);
+        let moved = songs.take(p, range)?;
+        songs.insert(p, to, moved)?;
         Ok(())
     })
 }
 
 pub(super) fn clear(ctx: &mut Ctx<'_>, args: &[String]) -> CmdResult {
-    edit(ctx, &args[0], |p| {
+    edit(ctx, &args[0], |p, _| {
         p.track_ids.clear();
         Ok(())
     })

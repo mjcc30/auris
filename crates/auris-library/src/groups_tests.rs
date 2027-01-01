@@ -7,6 +7,7 @@ use auris_sources::SourcesManager;
 
 use super::*;
 use crate::Library;
+use crate::probe::{Batch, probe};
 
 /// Freed at the end of the test.
 struct Fixture {
@@ -53,18 +54,13 @@ impl Fixture {
             publisher: None,
             copyright: None,
         };
-        let put = |tree, key: &str, value| {
-            let tree = self.lib.tree(tree);
-            tree.insert(key, value).unwrap();
-        };
-        put(TREE_ALBUMS, id, enc(&a).unwrap());
-        put(TREE_ALBUM_BY_KEY, key, enc(&id).unwrap());
+        self.lib.change(|c| Ok(c.put_album(key, &a)?)).unwrap();
     }
 
     fn regroup(&self) -> usize {
-        let changes = regroup(&self.lib.covers, 0).unwrap();
+        let changes = regroup(&*self.lib.store, 0).unwrap();
         self.lib.invalidate();
-        assert_eq!(regroup(&self.lib.covers, 0).unwrap(), 0, "not stable");
+        assert_eq!(regroup(&*self.lib.store, 0).unwrap(), 0, "not stable");
         changes
     }
 
@@ -79,7 +75,7 @@ fn a_disk_without_room_is_not_written_939() {
     let f = fixture();
     f.track("1", "One", |_| {});
     f.track("2", "Two", |_| {});
-    let err = regroup(&f.lib.covers, u64::MAX).unwrap_err();
+    let err = regroup(&*f.lib.store, u64::MAX).unwrap_err();
     assert!(err.to_string().contains("free some space"), "{err}");
     assert!(f.albums().is_empty() && f.lib.artists().is_empty());
 
@@ -87,7 +83,7 @@ fn a_disk_without_room_is_not_written_939() {
     assert_eq!(f.regroup(), 6);
     assert_eq!(f.albums().len(), 2);
     // nothing to write: no room needed
-    assert_eq!(regroup(&f.lib.covers, u64::MAX).unwrap(), 0);
+    assert_eq!(regroup(&*f.lib.store, u64::MAX).unwrap(), 0);
 }
 
 /// Before #559 each disc was an album. Its id is in the favorites.
@@ -124,7 +120,7 @@ fn a_replaced_album_leaves_its_favorite_pin_and_link_to_the_other_939() {
     let (album, track) = (link(ShareKind::Album), link(ShareKind::Track));
 
     // a full disk: nothing moves
-    regroup(&f.lib.covers, u64::MAX).unwrap_err();
+    regroup(&*f.lib.store, u64::MAX).unwrap_err();
     assert_eq!(f.lib.favorites().albums, ["gone", "old", "other"]);
 
     f.regroup();
@@ -164,7 +160,7 @@ fn a_repair_keeps_what_the_user_changes_meanwhile_1086() {
                 .set_favorites(&[(FavKind::Album, "old")], true)
                 .unwrap();
             f.lib.toggle_pin(PinKind::Album, "old").unwrap();
-            regroup(&f.lib.covers, 0).unwrap();
+            regroup(&*f.lib.store, 0).unwrap();
         }
     });
     assert_eq!(f.lib.favorites().tracks.len(), CHANGES);
@@ -319,9 +315,9 @@ async fn the_year_of_an_album_does_not_depend_on_which_file_is_read_first_1033()
         let scan = async |name: &str, year| {
             std::fs::write(f.root.join(name), mp3_from(year)).unwrap();
             let uri = format!("src://{id}/{name}");
-            crate::index::probe_and_store(&f.lib.covers, &sources, &uri, None)
-                .await
-                .unwrap();
+            let mut batch = Batch::default();
+            batch.add(probe(&sources, &uri, None).await.unwrap());
+            assert!(batch.store(&f.lib.covers)[0].1.is_ok());
         };
         for (n, year) in read.into_iter().enumerate() {
             scan(&format!("{n}.mp3"), year).await;
@@ -388,18 +384,4 @@ fn a_cover_is_the_one_of_a_track_that_has_one_939() {
     assert_eq!(covers([true, true, true]).as_deref(), Some("1"), "kept");
     assert_eq!(covers([true, false, true]).as_deref(), Some("0"));
     assert_eq!(covers([false; 3]), None);
-}
-
-#[test]
-fn a_record_that_cannot_be_read_is_written_again_939() {
-    let f = fixture();
-    f.track("1", "One", |_| {});
-    f.regroup();
-    let id = f.albums()[0].0.clone();
-    f.lib.tree(TREE_ALBUMS).insert(&id, b"{").unwrap();
-    f.regroup();
-    assert_eq!(f.albums()[0].1, "One");
-    f.lib.tree(TREE_ALBUMS).clear().unwrap();
-    f.regroup();
-    assert_eq!(f.albums()[0].1, "One");
 }

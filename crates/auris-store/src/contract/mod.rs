@@ -1,5 +1,5 @@
 //! What every adapter must do, whatever its database: `suite`, then `kills`,
-//! `damages` and `full`, which need to know a little more. Each case has a folder
+//! `damages`, `damaged_track` and `full`, which need to know a little more. Each case has a folder
 //! of its own and opens it once.
 
 use std::path::{Path, PathBuf};
@@ -21,6 +21,7 @@ mod wait;
 
 pub(crate) use damage::damages;
 pub(crate) use full::full;
+pub(crate) use index::damaged_track;
 pub(crate) use kills::kills;
 pub(crate) use wait::wait;
 
@@ -29,10 +30,12 @@ pub(crate) type Open<'a> = &'a dyn Fn(&Path) -> Result<Box<dyn Store>>;
 type Case = (&'static str, fn(&dyn Store));
 
 pub(crate) fn suite(open: Open) {
-    let cases: [Case; 13] = [
+    let cases: [Case; 15] = [
         ("tracks", index::tracks),
         ("albums and artists", index::albums_and_artists),
         ("kept about a track", index::kept_about_a_track),
+        ("marks of a restore", index::marks_of_a_restore),
+        ("room", full::room),
         ("favorites and pins", user::favorites_and_pins),
         ("history and skips", user::history_and_skips),
         ("records of the user", user::records),

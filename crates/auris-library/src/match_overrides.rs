@@ -1,53 +1,30 @@
-//! Local memory of the copy chosen for a Spotify track (#832): sled tree
-//! `match_overrides`, `spotify:track:<id>` -> URI of the chosen copy. The
-//! library hands it to the sources, which read it before any search.
+//! Local memory of the copy chosen for a Spotify track (#832):
+//! `spotify:track:<id>` -> URI of the chosen copy. The library hands it to the
+//! sources, which read it before any search.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 
-use auris_core::{MatchOverrides, MutexExt, Result};
+use auris_core::{MatchOverrides, Result};
+use auris_store::Store;
 
-use crate::disk::{Index, Tree, waiting};
-use crate::se;
+use crate::store::change;
 
-pub(crate) const TREE_MATCH_OVERRIDES: &str = "match_overrides";
+pub(crate) struct StoredChoices(pub(crate) Arc<dyn Store>);
 
-pub(crate) struct SledMatchOverrides {
-    tree: Tree,
-    /// `choices_writing` of the `CoverStore`.
-    writing: Arc<Mutex<()>>,
-}
-
-impl SledMatchOverrides {
-    pub(crate) fn open(db: &Index, writing: Arc<Mutex<()>>) -> Result<Self> {
-        Ok(SledMatchOverrides {
-            tree: db.open_tree(TREE_MATCH_OVERRIDES).map_err(se)?,
-            writing,
-        })
-    }
-
-    fn lock(&self) -> MutexGuard<'_, ()> {
-        waiting(|| self.writing.lock_or_recover())
-    }
-}
-
-impl MatchOverrides for SledMatchOverrides {
+impl MatchOverrides for StoredChoices {
     fn get(&self, key: &str) -> Option<String> {
-        let bytes = self.tree.get(key).ok()??;
-        String::from_utf8(bytes.to_vec()).ok()
+        self.0.view().ok()?.match_choice(key).ok()?
     }
 
     fn set(&self, key: &str, chosen: &str) -> Result<()> {
-        let _writing = self.lock();
-        self.tree.save([(key, Some(chosen.into()))])
+        change(&*self.0, |c| {
+            c.set_match_choice(key, Some(chosen))?;
+            Ok(())
+        })
     }
 
     fn remove(&self, key: &str) -> Result<bool> {
-        let _writing = self.lock();
-        if !self.tree.contains_key(key).map_err(se)? {
-            return Ok(false);
-        }
-        self.tree.save([(key, None)])?;
-        Ok(true)
+        change(&*self.0, |c| Ok(c.set_match_choice(key, None)?))
     }
 }
 
@@ -61,15 +38,21 @@ mod tests {
         std::env::temp_dir().join(format!("auris-match-overrides-{}", uuid::Uuid::new_v4()))
     }
 
-    fn open(dir: &std::path::Path) -> Index {
-        Index::new(sled::open(dir).unwrap(), dir, Box::new(|| None))
+    fn open(dir: &std::path::Path) -> StoredChoices {
+        // the previous one of the test may still be closing
+        for _ in 0..100 {
+            if let Ok(store) = auris_store::open_sled(dir, None) {
+                return StoredChoices(store.into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        StoredChoices(auris_store::open_sled(dir, None).unwrap().into())
     }
 
     #[test]
     fn a_choice_is_kept_replaced_and_forgotten_832() {
         let dir = folder();
-        let db = open(&dir);
-        let store = SledMatchOverrides::open(&db, Arc::default()).unwrap();
+        let store = open(&dir);
         assert_eq!(store.get(KEY), None);
         store.set(KEY, "src://yt/video/a").unwrap();
         store.set(KEY, "src://yt/video/b").unwrap();
@@ -78,25 +61,16 @@ mod tests {
         assert!(!store.remove(KEY).unwrap(), "nothing left to forget");
         assert_eq!(store.get(KEY), None);
         drop(store);
-        drop(db);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_choice_survives_a_restart_832() {
         let dir = folder();
-        {
-            let db = open(&dir);
-            SledMatchOverrides::open(&db, Arc::default())
-                .unwrap()
-                .set(KEY, "src://ar/file/x/y.flac")
-                .unwrap();
-        }
-        let db = open(&dir);
-        let store = SledMatchOverrides::open(&db, Arc::default()).unwrap();
+        open(&dir).set(KEY, "src://ar/file/x/y.flac").unwrap();
+        let store = open(&dir);
         assert_eq!(store.get(KEY).as_deref(), Some("src://ar/file/x/y.flac"));
         drop(store);
-        drop(db);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

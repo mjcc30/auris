@@ -128,7 +128,7 @@ fn update(lib: &Library, params: &HashMap<String, String>, pairs: &[(String, Str
         };
         removed.insert(index);
     }
-    let written = lib.edit_playlist(id, param(params, "name"), |p| {
+    let written = lib.edit_playlist(id, param(params, "name"), |p, songs| {
         if added.is_empty() && removed.is_empty() {
             return Ok(());
         }
@@ -137,17 +137,18 @@ fn update(lib: &Library, params: &HashMap<String, String>, pairs: &[(String, Str
         }
         // clients only see the tracks still in the library: the others have
         // no index, and stay
-        let mut index = 0;
-        p.track_ids.retain(|tid| {
-            if lib.track(tid).is_none() {
-                return true;
+        let (mut index, mut kept) = (0, Vec::new());
+        for tid in std::mem::take(&mut p.track_ids) {
+            let shown = songs.has(&tid)?;
+            if !shown || !removed.contains(&index) {
+                kept.push(tid);
             }
-            index += 1;
-            !removed.contains(&(index - 1))
-        });
+            index += usize::from(shown);
+        }
         if let Some(last) = removed.iter().max().filter(|last| **last >= index) {
             return Err(Box::new(fail(70, &format!("No song at index {last}"))));
         }
+        p.track_ids = kept;
         p.track_ids.extend(added);
         Ok(())
     });

@@ -11,7 +11,7 @@ use auris_core::zip::crc32;
 /// Renames the damaged snapshots that sled would open. Never deletes one, and
 /// never touches a healthy one: it saves the index when the `db` file is the
 /// damaged one.
-pub(crate) fn set_aside_damaged(dir: &Path) {
+pub(super) fn set_aside_damaged(dir: &Path) {
     while let Some(snapshot) = newest(dir) {
         // one that cannot be read or renamed is left to sled, as before
         if !std::fs::read(&snapshot).is_ok_and(|bytes| !is_whole(&bytes)) {

@@ -36,6 +36,12 @@ fn only_alac_tracks_without_their_depth_are_listed_1089() {
     assert!(!listed("a.wv", pcm(16, None)));
 }
 
+fn add_file(root: &Path) {
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../auris-player/tests/fixtures/alac24.m4a");
+    std::fs::copy(fixture, root.join("music/a.m4a")).unwrap();
+}
+
 /// A library on a music folder of its own, removed at the end.
 struct Music {
     root: PathBuf,
@@ -52,13 +58,28 @@ impl Drop for Music {
 
 impl Music {
     fn new() -> Self {
+        Self::with(|_, _| {})
+    }
+
+    /// `before` has the folder and the id of the source, before the library opens.
+    fn with(before: impl FnOnce(&Path, &str)) -> Self {
         let root = std::env::temp_dir().join(format!("auris-depths-{}", uuid::Uuid::new_v4()));
         let folder = root.join("music");
         std::fs::create_dir_all(&folder).unwrap();
         let source = Source::new_local("music", folder.to_str().unwrap());
         let id = source.id.clone();
         let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
-        let lib = Library::open(&root.join("data"), sources.clone()).unwrap();
+        before(&root, &id);
+        // sled keeps the lock of a closed index for a moment
+        let mut lib = Library::open(&root.join("data"), sources.clone());
+        for _ in 0..100 {
+            if lib.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            lib = Library::open(&root.join("data"), sources.clone());
+        }
+        let lib = lib.unwrap();
         Music {
             root,
             source: id,
@@ -68,9 +89,7 @@ impl Music {
     }
 
     fn add_file(&self) {
-        let fixture =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../auris-player/tests/fixtures/alac24.m4a");
-        std::fs::copy(fixture, self.root.join("music/a.m4a")).unwrap();
+        add_file(&self.root);
     }
 
     /// Stores a 16-bit ALAC track, as an older Auris did.
@@ -79,10 +98,9 @@ impl Music {
         self.lib.upsert_track(&t).unwrap();
     }
 
-    /// Forgets the list made at the start, as before the first one.
-    fn forget_list(&self) {
-        let unread = self.lib.covers.db.open_tree(TREE_UNREAD).unwrap();
-        unread.remove(LISTED).unwrap();
+    /// The first start, with the tracks added since the opening.
+    fn make_list(&self) {
+        make_list(&self.lib.covers).unwrap();
     }
 
     /// One start: how many tracks are left to read, then how many changed.
@@ -108,7 +126,7 @@ impl Music {
 fn a_file_out_of_reach_is_read_at_a_later_start_1089() {
     let music = Music::new();
     music.add_track(&music.source);
-    music.forget_list();
+    music.make_list();
     assert_eq!(music.start(), (1, 0));
     assert_eq!(music.bits(), 16);
     music.add_file();
@@ -135,7 +153,45 @@ fn a_track_of_a_stream_is_never_opened_1089() {
     deezer.kind = SourceKind::Deezer;
     music.sources.add(deezer).unwrap();
     music.add_track("deezer");
-    music.forget_list();
+    music.make_list();
     assert_eq!(music.start(), (1, 0));
     assert_eq!(music.start(), (0, 0));
+}
+
+/// An older Auris could store a file twice: its address leads to one record, and
+/// the user can have something on either.
+#[test]
+fn a_second_record_of_a_file_does_not_replace_the_first_1166() {
+    let music = Music::with(|root, source| {
+        add_file(root);
+        let db = sled::open(root.join("data").join(auris_store::DATA_DIRS[0])).unwrap();
+        let tracks = db.open_tree("tracks").unwrap();
+        let mut t = track(source, "a.m4a", pcm(16, Some(Codec::Alac)));
+        // in the order they are read
+        for id in ["1 left", "2 named"] {
+            t.id = id.into();
+            tracks.insert(id, serde_json::to_vec(&t).unwrap()).unwrap();
+        }
+        let by_uri = db.open_tree("by_uri").unwrap();
+        by_uri.insert(&*t.uri, &b"\"2 named\""[..]).unwrap();
+        let favorites = &br#"{"tracks":["2 named"],"albums":[],"artists":[]}"#[..];
+        db.open_tree("favs")
+            .unwrap()
+            .insert("all", favorites)
+            .unwrap();
+        db.flush().unwrap();
+    });
+    // the opening reads the files in the background
+    let left = || music.lib.store.view().unwrap().unread_depths().unwrap();
+    for _ in 0..200 {
+        if left().is_some_and(|ids| ids.is_empty()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(left(), Some(vec![]));
+    let named = music.lib.track("2 named").expect("still there");
+    assert_eq!(named.format, Some(pcm(24, Some(Codec::Alac))));
+    assert!(music.lib.track("1 left").is_some());
+    assert_eq!(music.lib.favorite_tracks().len(), 1);
 }

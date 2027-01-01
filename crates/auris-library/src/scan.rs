@@ -1,16 +1,17 @@
-//! Source scanning: background threads, progress status, directory walk and
-//! parallel probe loop.
+//! Source scanning: background threads, progress status and parallel probe loop.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use auris_core::{AurisError, MutexExt, Result, Source, contain};
-use auris_sources::{SourcesManager, make_uri};
+use auris_core::{AurisError, MutexExt, Result, Source, contain, contain_async};
+use auris_sources::SourcesManager;
 use futures_util::StreamExt;
 
 use crate::covers::CoverStore;
-use crate::index::probe_and_store;
+use crate::probe::{Batch, probe};
 use crate::relink::{self, Answers};
-use crate::{Library, Memos, groups, se};
+use crate::walk::{AudioFile, collect_audio};
+use crate::{Library, Memos, groups};
 
 /// Phase of an ongoing scan (#319).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
@@ -62,7 +63,7 @@ impl Library {
                 s.name
             )));
         }
-        self.db.check().map_err(se)?;
+        self.store.check_room(0)?;
         {
             let mut st = self.scan_status.lock_or_recover();
             if st.running {
@@ -119,7 +120,7 @@ impl Library {
 
     /// Launches a scan of all active sources, chained one by one.
     pub fn scan_all(&self) -> Result<()> {
-        self.db.check().map_err(se)?;
+        self.store.check_room(0)?;
         {
             let mut st = self.scan_status.lock_or_recover();
             if st.running {
@@ -201,9 +202,9 @@ impl Library {
 fn block_on_guarded(
     rt: &tokio::runtime::Runtime,
     status: &Arc<Mutex<ScanStatus>>,
-    fut: impl std::future::Future<Output = ()>,
+    fut: impl std::future::Future<Output = Result<()>>,
 ) {
-    if let Err(e) = contain(|| rt.block_on(fut)) {
+    if let Err(e) = contain(|| rt.block_on(fut)).unwrap_or_else(Err) {
         let mut st = status.lock_or_recover();
         st.running = false;
         st.phase = ScanPhase::Done;
@@ -222,10 +223,8 @@ fn probe_workers() -> usize {
         .clamp(2, 8)
 }
 
-/// Concurrency of the directory walk (#319).
-const COLLECT_CONCURRENCY: usize = 8;
-
-/// Blocking scan of a source: recursive walk + probe of each audio file.
+/// Blocking scan of a source: recursive walk + probe of each audio file. An error
+/// is a file that made its reading panic: the others stay unread.
 async fn scan_source_blocking(
     covers: Arc<CoverStore>,
     sources: Arc<SourcesManager>,
@@ -234,7 +233,7 @@ async fn scan_source_blocking(
     // no other source is scanned after this one
     last: bool,
     answers: &mut Answers,
-) {
+) -> Result<()> {
     let errors = {
         let mut st = status.lock_or_recover();
         st.phase = ScanPhase::Collect;
@@ -243,7 +242,7 @@ async fn scan_source_blocking(
         st.current = None;
         st.errors
     };
-    relink::begins(&covers.db, &source_id);
+    relink::begins(&covers, &source_id);
     let files: Arc<Mutex<Vec<AudioFile>>> = Arc::default();
     collect_audio(&sources, &source_id, "", 0, &files, &status).await;
     let files = std::mem::take(&mut *files.lock_or_recover());
@@ -254,27 +253,32 @@ async fn scan_source_blocking(
         st.total = total;
         st.phase = ScanPhase::Probe;
     }
+    let mut tell = |(uri, stored): (String, Result<()>)| {
+        let mut st = status.lock_or_recover();
+        let Err(e) = stored else {
+            st.added += 1;
+            return;
+        };
+        st.errors += 1;
+        st.last_error = Some(match e {
+            // said once in the log, by the store
+            AurisError::DiskFull(e) => e,
+            e => {
+                tracing::warn!("probe {uri}: {e}");
+                format!("{uri}: {e}")
+            }
+        });
+        answers.unread.insert(uri);
+    };
     // Probe files concurrently (#319): ffprobe runs as a subprocess, so several
     // workers speed up large libraries a lot. Counts stay exact via an atomic.
-    let workers = probe_workers();
-    let scanned = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let unread = Mutex::new(&mut answers.unread);
-    futures_util::stream::iter(files)
-        .for_each_concurrent(workers, |(uri, size)| {
-            let covers = covers.clone();
-            let sources = sources.clone();
-            let status = status.clone();
-            let scanned = scanned.clone();
-            let sid = source_id.clone();
-            let unread = &unread;
+    let scanned = AtomicUsize::new(0);
+    let probes = futures_util::stream::iter(files)
+        .map(|(uri, size)| {
+            let (covers, sources, status, scanned) = (&covers, &sources, &status, &scanned);
+            let sid = &source_id;
             async move {
-                {
-                    let st = status.lock_or_recover();
-                    if !st.running {
-                        return; // cancelled
-                    }
-                }
-                let n = scanned.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                let n = scanned.fetch_add(1, Ordering::Relaxed) + 1;
                 {
                     let mut st = status.lock_or_recover();
                     st.scanned = n;
@@ -284,32 +288,37 @@ async fn scan_source_blocking(
                     tracing::info!("scan {sid}: {n}/{total}");
                 }
                 // before the file is read: a full disk refuses all that follow
-                let stored = match covers.db.check() {
-                    Ok(()) => probe_and_store(&covers, &sources, &uri, size).await,
-                    Err(e) => Err(se(e)),
+                let read = match covers.store.check_room(0) {
+                    Ok(()) => probe(sources, &uri, size).await,
+                    Err(e) => Err(e.into()),
                 };
-                let mut st = status.lock_or_recover();
-                match stored {
-                    Ok(()) => st.added += 1,
-                    Err(e) => {
-                        unread.lock_or_recover().insert(uri.clone());
-                        st.errors += 1;
-                        st.last_error = Some(match e {
-                            // said once in the log, by the index
-                            AurisError::DiskFull(e) => e,
-                            e => {
-                                tracing::warn!("probe {uri}: {e}");
-                                format!("{uri}: {e}")
-                            }
-                        });
-                    }
-                }
+                (uri, read)
             }
         })
-        .await;
+        .buffer_unordered(probe_workers());
+    let mut probes = std::pin::pin!(probes);
+    let mut batch = Batch::default();
+    let ended = contain_async(async {
+        loop {
+            // a file slow to read does not hold back those already read
+            match tokio::time::timeout(batch.time_left(), probes.next()).await {
+                Ok(Some((_, Ok(file)))) => batch.add(file),
+                Ok(Some((uri, Err(e)))) => tell((uri, Err(e))),
+                Ok(None) => break,
+                Err(_) => {}
+            }
+            if batch.is_due() {
+                batch.store(&covers).into_iter().for_each(&mut tell);
+            }
+        }
+    })
+    .await;
+    // also when a file has made its reading panic
+    batch.store(&covers).into_iter().for_each(&mut tell);
+    ended?;
     // not earlier: a file that stops the scan leaves others unread
     let read = match answered {
-        true => answers.add(&covers.db, &source_id),
+        true => answers.add(&covers, &source_id),
         false => Ok(()),
     };
     // a restored track can be in a source that is still to be scanned
@@ -318,8 +327,8 @@ async fn scan_source_blocking(
         false => read,
     };
     // all of them, even if one fails
-    let settled = groups::regroup(&covers, 0).map(drop);
-    let settled = linked.and(settled).and(covers.settle());
+    let settled = groups::regroup(&*covers.store, 0).map(drop);
+    let settled = linked.and(settled).and(covers.sweep());
     let mut st = status.lock_or_recover();
     if let Err(e) = settled {
         tracing::warn!("scan {source_id}: not finished: {e}");
@@ -334,68 +343,7 @@ async fn scan_source_blocking(
         st.added,
         st.errors
     );
-}
-
-/// URI and size in bytes of a file.
-type AudioFile = (String, Option<u64>);
-
-/// Recursive walk of a source, collects its audio files.
-/// Subdirectories are walked concurrently and `total` grows as files are
-/// discovered, so the UI can show live progress during this phase (#319).
-async fn collect_audio(
-    sources: &Arc<SourcesManager>,
-    source_id: &str,
-    path: &str,
-    depth: usize,
-    out: &Arc<Mutex<Vec<AudioFile>>>,
-    status: &Arc<Mutex<ScanStatus>>,
-) {
-    if depth > 12 {
-        return;
-    }
-    let uri = make_uri(source_id, path);
-    let entries = match sources.browse(&uri).await {
-        Ok(e) => e,
-        Err(e) => {
-            tracing::warn!("browse {uri}: {e}");
-            // below the root, a folder refused to Auris (`lost+found`) is no
-            // error of each scan; one that does not answer is (#1011)
-            let refused = std::io::ErrorKind::PermissionDenied;
-            if depth == 0 || !matches!(&e, AurisError::Io(e) if e.kind() == refused) {
-                let mut st = status.lock_or_recover();
-                st.errors += 1;
-                st.last_error = Some(e.to_string());
-            }
-            return;
-        }
-    };
-    let mut dirs: Vec<String> = Vec::new();
-    for e in entries {
-        if e.is_dir {
-            let p = if path.is_empty() {
-                e.name.clone()
-            } else {
-                format!("{path}/{}", e.name)
-            };
-            dirs.push(p);
-        } else if e.is_audio {
-            let p = format!("{path}/{}", e.name);
-            let p = p.trim_start_matches('/').to_string();
-            out.lock_or_recover()
-                .push((make_uri(source_id, &p), e.size));
-            status.lock_or_recover().total += 1;
-        }
-    }
-    futures_util::stream::iter(dirs)
-        .for_each_concurrent(COLLECT_CONCURRENCY, |p| {
-            let sources = sources.clone();
-            let out = out.clone();
-            let status = status.clone();
-            async move {
-                collect_audio(&sources, source_id, &p, depth + 1, &out, &status).await;
-            }
-        })
-        .await;
+    Ok(())
 }
 
 #[cfg(test)]
