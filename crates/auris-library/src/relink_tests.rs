@@ -148,3 +148,130 @@ fn an_online_track_is_no_file_1165() {
     let web = Track::new("https://x.org/1.mp3".into(), "http".into());
     assert!(!is_file(&sources, &web));
 }
+
+const OWN: &str = "src://nas/Album/1.wav";
+const COPY: &str = "src://pc/Copy/1.wav";
+
+/// A library on the folders `nas` and `pc`, scanned in this order.
+struct Home {
+    root: std::path::PathBuf,
+    lib: crate::Library,
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+impl Home {
+    fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("auris-relink-{}", uuid::Uuid::new_v4()));
+        let sources = ["nas", "pc"].map(|id| {
+            std::fs::create_dir_all(root.join(id)).unwrap();
+            let folder = auris_core::Source::new_local(id, root.join(id).to_str().unwrap());
+            auris_core::Source {
+                id: id.into(),
+                ..folder
+            }
+        });
+        let sources = std::sync::Arc::new(SourcesManager::new(sources.into()).unwrap());
+        let lib = crate::Library::open(&root.join("db"), sources).unwrap();
+        Home { root, lib }
+    }
+
+    /// A short silent file. "PANIC" in its name stops the scan of its source.
+    fn wav(&self, path: &str) {
+        let mut wav = b"RIFF\x64\x03\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        wav.extend([44_100u32, 88_200].map(u32::to_le_bytes).concat());
+        wav.extend(b"\x02\0\x10\0data\x40\x03\0\0");
+        wav.extend([0; 0x340]);
+        let path = self.root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, wav).unwrap();
+    }
+
+    fn scan(&self) {
+        self.lib.scan_all().unwrap();
+        for _ in 0..1200 {
+            let st = self.lib.scan_status();
+            // not running either between a source that stopped and the next one
+            if !st.running && st.source_id.as_deref() == Some("pc") {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        panic!("scan still running");
+    }
+
+    fn restore(&self, backup: &[(String, Vec<u8>)]) {
+        let backup = crate::UserBackup::read(backup).unwrap();
+        self.lib.restore_user_data(backup).unwrap();
+    }
+
+    fn favorites(&self) -> Vec<String> {
+        let tracks = self.lib.favorite_tracks().into_iter();
+        tracks.map(|t| t.uri).collect()
+    }
+}
+
+/// A backup whose favorite is `OWN`.
+fn favorite_of_the_nas() -> Vec<(String, Vec<u8>)> {
+    let a = Home::new();
+    a.wav("nas/Album/1.wav");
+    a.scan();
+    let id = a.lib.get_by_uri(OWN).unwrap().id;
+    a.lib
+        .toggle_favorite(auris_core::FavKind::Track, &id)
+        .unwrap();
+    let files = a.lib.user_backup().unwrap().into_iter();
+    files.map(|(name, data)| (name.into(), data)).collect()
+}
+
+/// The scan of `nas` stops before its file is read; `pc` has a copy of it.
+#[test]
+fn a_source_whose_scan_stopped_has_not_answered_1165() {
+    let backup = favorite_of_the_nas();
+    for restored_first in [true, false] {
+        let b = Home::new();
+        b.wav("nas/2.wav");
+        b.wav("pc/Copy/1.wav");
+        b.scan();
+        b.wav("nas/PANIC.wav");
+        b.wav("nas/Album/1.wav");
+        if restored_first {
+            // as a first scan finds it
+            b.lib.purge_source("nas").unwrap();
+            b.lib.purge_source("pc").unwrap();
+            b.restore(&backup);
+        }
+        b.scan();
+        assert!(b.lib.get_by_uri(COPY).is_some());
+        if !restored_first {
+            assert!(b.lib.get_by_uri(OWN).is_none());
+            b.restore(&backup);
+        }
+        assert_eq!(b.favorites(), [OWN], "restored first: {restored_first}");
+
+        std::fs::remove_file(b.root.join("nas/PANIC.wav")).unwrap();
+        b.scan();
+        assert_eq!(b.favorites(), [OWN], "restored first: {restored_first}");
+        b.lib.invalidate();
+        assert_eq!(b.lib.track_count(), 3);
+    }
+}
+
+/// The mark of a scan goes away with a scan that reads everything.
+#[test]
+fn a_source_read_again_to_its_end_has_answered_1165() {
+    let backup = favorite_of_the_nas();
+    let b = Home::new();
+    b.wav("nas/2.wav");
+    b.wav("nas/PANIC.wav");
+    b.wav("pc/Copy/1.wav");
+    b.scan();
+    std::fs::remove_file(b.root.join("nas/PANIC.wav")).unwrap();
+    b.scan();
+    b.restore(&backup);
+    assert_eq!(b.favorites(), [COPY]);
+}

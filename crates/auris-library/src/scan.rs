@@ -243,13 +243,12 @@ async fn scan_source_blocking(
         st.current = None;
         st.errors
     };
-    let files: Arc<Mutex<Vec<AudioFile>>> = Arc::new(Mutex::new(Vec::new()));
+    relink::begins(&covers.db, &source_id);
+    let files: Arc<Mutex<Vec<AudioFile>>> = Arc::default();
     collect_audio(&sources, &source_id, "", 0, &files, &status).await;
     let files = std::mem::take(&mut *files.lock_or_recover());
     let total = files.len();
-    if total > 0 && status.lock_or_recover().errors == errors {
-        answers.sources.insert(source_id.clone());
-    }
+    let answered = total > 0 && status.lock_or_recover().errors == errors;
     {
         let mut st = status.lock_or_recover();
         st.total = total;
@@ -308,10 +307,15 @@ async fn scan_source_blocking(
             }
         })
         .await;
+    // not earlier: a file that stops the scan leaves others unread
+    let read = match answered {
+        true => answers.add(&covers.db, &source_id),
+        false => Ok(()),
+    };
     // a restored track can be in a source that is still to be scanned
     let linked = match last {
-        true => relink::link_waiting(&covers, &sources, answers),
-        false => Ok(()),
+        true => read.and_then(|()| relink::link_waiting(&covers, &sources, answers)),
+        false => read,
     };
     // all of them, even if one fails
     let settled = groups::regroup(&covers, 0).map(drop);

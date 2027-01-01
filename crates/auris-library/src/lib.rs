@@ -77,6 +77,8 @@ const TREE_RATINGS: &str = "ratings";
 const TREE_BOOKMARKS: &str = "bookmarks";
 /// Ids of the records of a backup whose music no scan has found yet, see `relink`.
 const TREE_RESTORED: &str = "restored";
+/// Ids of the sources whose last scan has not read every file, see `relink`.
+const TREE_UNREAD: &str = "unread_sources";
 
 /// Memoization of aggregated lists: avoids re-reading/sorting/decoding the whole index
 /// sled on every UI request (16k tracks = several tens of ms, felt as

@@ -269,6 +269,16 @@ by default, #1087),
 `preferred`: MAC `AA:BB:CC:DD:EE:FF` or name fragment, #34). `PlayerState` also exposes `max_volume` and
 `volume_mode` so the UI hides the volume in bit-perfect mode.
 
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/alarms` | alarm state: `{sleep_timer, sleep_remaining_secs, wake_time}` |
+
+A background task (1 tick/s) applies the alarms: when the sleep timer expires,
+playback pauses (one-shot); at wake time, playback resumes
+(paused → resume, stopped → replay the queue). Both send an `alarm` WS event.
+The equalizer is applied in the audio callback (RBJ biquads, before the volume gain),
+on the local DAC as in "Play here", and hot-updates without a glitch.
+
 ### Backup and restore (#40, #1165)
 
 | Method | Route | Description |
@@ -291,19 +301,10 @@ next one is a normal one. It answers `{files, restored, config_restored, entries
 A track is found by its id, then by its address, then by its tags: same title, artist, album, disc
 and track number, and same length within 2 s. Among those, a file of the same size is the same
 file, moved. Else the only file of the same format is taken; when there are two, none is. A file
-is only looked for elsewhere when its own source is no longer declared, or was scanned without
-error, has files and does not have this one: a NAS that is off keeps its tracks. A file chosen for
-a Spotify track follows in the same way; while it is missing, the track plays from a search.
-
-| Method | Route | Description |
-|---|---|---|
-| GET | `/api/alarms` | alarm state: `{sleep_timer, sleep_remaining_secs, wake_time}` |
-
-A background task (1 tick/s) applies the alarms: when the sleep timer expires,
-playback pauses (one-shot); at wake time, playback resumes
-(paused → resume, stopped → replay the queue). Both send an `alarm` WS event.
-The equalizer is applied in the audio callback (RBJ biquads, before the volume gain),
-on the local DAC as in "Play here", and hot-updates without a glitch.
+is only looked for elsewhere when its own source is no longer declared, here or in the restored
+`config.toml`, or was scanned to its end, has files and does not have this one: a NAS that is off
+keeps its tracks. A file chosen for a Spotify track follows in the same way; while it is missing,
+the track plays from a search.
 
 ## Bluetooth output (#34)
 

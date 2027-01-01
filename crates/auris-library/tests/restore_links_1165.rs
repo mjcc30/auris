@@ -129,6 +129,32 @@ fn records_that_share_an_address_become_one() {
     }
 }
 
+/// A file whose artist tag is there and empty: the key of its artist is empty.
+#[test]
+fn an_artist_without_a_name_is_restored() {
+    let song = |i: &Install| write_mp3(&i.root.join("music/1.mp3"), "", "Album", "Song", None);
+    let a = Install::new(&["music"]);
+    song(&a);
+    assert_eq!(a.scan().errors, 0);
+    let artist = a.lib.artists()[0].clone();
+    assert_eq!(artist.name, "");
+    let track = a.id("src://music/1.mp3");
+    a.lib.toggle_favorite(FavKind::Artist, &artist.id).unwrap();
+    a.lib.toggle_favorite(FavKind::Track, &track).unwrap();
+    let backup = a.backup();
+    assert_eq!(not_found(&a.restore(&backup)), 0, "where it was made");
+
+    let b = Install::new(&["music"]);
+    assert_eq!(not_found(&b.restore(&backup)), 0);
+    song(&b);
+    assert_eq!(b.scan().errors, 0);
+    for i in [&a, &b] {
+        assert_eq!(i.favorites(), (vec!["src://music/1.mp3".into()], 1));
+        assert_eq!(i.lib.favorite_artists().len(), 1);
+        assert_eq!(i.lib.artists().len(), 1, "no second artist");
+    }
+}
+
 /// A favorite of `nas`, which has the same file as `pc`.
 fn favorite_on_the_nas() -> Files {
     let a = Install::new(&["nas"]);
@@ -201,6 +227,31 @@ fn a_source_that_answers_without_the_file_lets_it_go() {
     b.restore(&backup);
     assert_eq!(b.scan().errors, 0);
     assert_eq!(b.favorites(), (vec!["src://pc/Copy/1.mp3".into()], 2));
+}
+
+/// The restored `config.toml` is read by the next start only.
+#[test]
+fn a_source_of_the_restored_config_is_declared() {
+    let own = "src://nas/Album/1.mp3";
+    for (declared, favorite) in [("nas", own), ("pc", "src://pc/Copy/1.mp3")] {
+        let mut backup = favorite_on_the_nas();
+        let config = format!("port = 3000\n[[sources]]\nid = \"{declared}\"\nname = \"x\"\n");
+        backup.push(("config.toml".into(), config.into_bytes()));
+        for restored_first in [true, false] {
+            let b = Install::new(&["pc"]);
+            b.song("pc/Copy/1.mp3");
+            if restored_first {
+                b.restore(&backup);
+            }
+            b.scan();
+            if !restored_first {
+                b.restore(&backup);
+            }
+            assert_eq!(b.favorites().0, [favorite], "{declared} {restored_first}");
+            b.scan();
+            assert_eq!(b.favorites().0, [favorite], "{declared} {restored_first}");
+        }
+    }
 }
 
 #[test]

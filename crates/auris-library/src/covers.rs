@@ -74,6 +74,9 @@ pub(crate) struct CoverStore {
     pub(crate) skips_writing: Mutex<()>,
     /// The same for the chosen matches, see `match_overrides`.
     pub(crate) choices_writing: Arc<Mutex<()>>,
+    /// Sources of the `config.toml` a restore has put back: the next start reads
+    /// it. Taken after `grouping`, see `relink`.
+    pub(crate) next_sources: Mutex<HashSet<String>>,
 }
 
 impl CoverStore {
@@ -92,6 +95,7 @@ impl CoverStore {
             history_writing: Mutex::new(()),
             skips_writing: Mutex::new(()),
             choices_writing: Arc::default(),
+            next_sources: Mutex::default(),
         };
         // An index that still has its pictures may be on a full disk, and a
         // single write makes sled move whole segments: opening writes nothing.

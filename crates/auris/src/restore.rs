@@ -29,6 +29,24 @@ fn pending(dir: &Path) -> Option<Files> {
     }
 }
 
+/// Removes the files that `write_atomic` had not renamed to `PENDING_RESTORE` when
+/// Auris was killed: `restore-pending.zip.<pid>-<n>.tmp`. The restore had not begun.
+fn remove_cut_copies(dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_str().and_then(|n| n.strip_prefix(PENDING_RESTORE));
+        let name = name.and_then(|n| n.strip_prefix('.')?.strip_suffix(".tmp"));
+        let number = |n: &str| n.parse::<u32>().is_ok();
+        if name
+            .and_then(|n| n.split_once('-'))
+            .is_some_and(|(pid, n)| number(pid) && number(n))
+            && let Err(e) = std::fs::remove_file(entry.path())
+        {
+            tracing::warn!("{} not removed: {e}", entry.path().display());
+        }
+    }
+}
+
 /// Finishes `config.toml`. `true` when it has changed, and must be read again.
 pub(crate) fn finish_config(dir: &Path) -> bool {
     let Some(files) = pending(dir) else {
@@ -67,6 +85,7 @@ pub(crate) fn finish_user_data(
         finish_config(data_dir);
     }
     for dir in [start_dir, data_dir] {
+        remove_cut_copies(dir);
         let Some(files) = pending(dir) else {
             continue;
         };
@@ -203,6 +222,37 @@ mod tests {
             drop(library);
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    /// A kill while the backup is written leaves the file `write_atomic` has not
+    /// renamed yet: nobody would ever remove it.
+    #[test]
+    fn a_start_removes_the_copies_that_were_cut_1165() {
+        let dir = data_dir("copies");
+        let cut = [
+            "restore-pending.zip.12-0.tmp",
+            "restore-pending.zip.9-41.tmp",
+        ];
+        let others = [
+            "restore-pending.zip.tmp",
+            "restore-pending.zip.mine.tmp",
+            "restore-pending.zip.1-2.zip",
+            "config.toml.12-0.tmp",
+            "my restore-pending.zip.1-2.tmp",
+        ];
+        for name in cut.iter().chain(&others) {
+            std::fs::write(dir.join(name), "x").unwrap();
+        }
+        let library = open(&dir);
+        finish_user_data(&dir, &dir, &library).unwrap();
+        for name in cut {
+            assert!(!dir.join(name).exists(), "{name}");
+        }
+        for name in others {
+            assert!(dir.join(name).exists(), "{name}");
+        }
+        drop(library);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

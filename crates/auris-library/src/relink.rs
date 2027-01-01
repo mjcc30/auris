@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use auris_core::{Album, Artist, AudioFormat, MutexExt, Result, Track, UserData, is_audio_file};
-use auris_sources::SourcesManager;
+use auris_sources::{SourcesManager, parse_src_uri};
 
 use crate::covers::CoverStore;
 use crate::disk::{Index, Records};
@@ -20,7 +20,7 @@ use crate::index::extension_of;
 use crate::user_data::{hold, read, replace_all};
 use crate::{
     TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_BY_URI, TREE_RESTORED,
-    TREE_TRACKS, dec, se,
+    TREE_TRACKS, TREE_UNREAD, dec, se,
 };
 
 /// How much the length of the same file can differ between two versions of Auris.
@@ -36,6 +36,28 @@ pub(crate) struct Answers {
     pub(crate) unread: HashSet<String>,
 }
 
+impl Answers {
+    /// The files of `source` were read to the last one.
+    pub(crate) fn add(&mut self, db: &Index, source: &str) -> Result<()> {
+        self.sources.insert(source.into());
+        let mut unread = self.unread.iter().filter_map(|uri| parse_src_uri(uri));
+        if !unread.any(|(id, _)| id == source) {
+            let tree = db.open_tree(TREE_UNREAD).map_err(se)?;
+            tree.remove(source).map_err(se)?;
+        }
+        Ok(())
+    }
+}
+
+/// A scan of `source` begins. The mark stays if it does not end, or not well: a
+/// restore that comes during it, or later, must not take its files for gone.
+pub(crate) fn begins(db: &Index, source: &str) {
+    let tree = db.open_tree(TREE_UNREAD);
+    if let Err(e) = tree.and_then(|tree| tree.insert(source, Vec::new())) {
+        tracing::warn!("scan {source}: {e}");
+    }
+}
+
 /// Whether a scan can find this track. An online one keeps its address, and a
 /// file with its tags is another copy.
 pub(crate) fn is_file(sources: &SourcesManager, t: &Track) -> bool {
@@ -48,7 +70,11 @@ pub(crate) fn is_file(sources: &SourcesManager, t: &Track) -> bool {
 
 /// Ids of the restored records whose music no scan has found yet.
 pub(crate) fn waiting_ids(store: &CoverStore) -> Result<HashSet<String>> {
-    let tree = store.db.open_tree(TREE_RESTORED).map_err(se)?;
+    keys(store, TREE_RESTORED)
+}
+
+fn keys(store: &CoverStore, tree: &str) -> Result<HashSet<String>> {
+    let tree = store.db.open_tree(tree).map_err(se)?;
     let id = |key: sled::Result<sled::IVec>| {
         let key = key.map_err(se)?;
         Ok(String::from_utf8_lossy(&key).into_owned())
@@ -66,10 +92,12 @@ pub(crate) fn found(db: &Index, track_id: &str) -> Result<()> {
 }
 
 /// Gives the user data of a backup the ids of this library, and leaves in it only
-/// the records this library does not have.
+/// the records this library does not have. `next` are the sources declared from the
+/// next start on.
 pub(crate) fn link(
     store: &CoverStore,
     sources: &SourcesManager,
+    next: &HashSet<String>,
     mut data: UserData,
 ) -> Result<UserData> {
     let id_by_key = |tree: &str, key: &str| -> Result<Option<String>> {
@@ -93,7 +121,7 @@ pub(crate) fn link(
             None => {}
         }
     }
-    ids.extend(by_tags(store, sources, &lost, None)?);
+    ids.extend(by_tags(store, sources, next, &lost, None)?);
     // a radio gets a new record each time it is played: one address, one record
     let mut one_id: HashMap<&str, String> = HashMap::new();
     let mut new = Vec::new();
@@ -196,7 +224,8 @@ pub(crate) fn link_waiting(
         lost.extend(record.and_then(|v| dec::<Track>(&v).ok()));
     }
     let all: Vec<_> = lost.iter().collect();
-    let ids = by_tags(store, sources, &all, Some(scan))?;
+    let next = store.next_sources.lock_or_recover();
+    let ids = by_tags(store, sources, &next, &all, Some(scan))?;
     if ids.is_empty() {
         return Ok(());
     }
@@ -222,11 +251,13 @@ pub(crate) fn link_waiting(
 /// New id of the `lost` tracks that have the same music as a track of the index.
 ///
 /// Not those of a declared source that has not answered: a NAS that is off still
-/// has their files. Without a `scan` to tell, a source with a file in the index
-/// has answered.
+/// has their files. Nor those of a source of `next`, which no scan can read yet.
+/// Without a `scan` to tell, a source with a file in the index has answered,
+/// unless its last scan has not read everything.
 fn by_tags(
     store: &CoverStore,
     sources: &SourcesManager,
+    next: &HashSet<String>,
     lost: &[&Track],
     scan: Option<&Answers>,
 ) -> Result<HashMap<String, String>> {
@@ -257,13 +288,17 @@ fn by_tags(
             index.push(t);
         }
     }
+    for source in keys(store, TREE_UNREAD)? {
+        indexed.sources.remove(&source);
+    }
     let Answers {
         sources: answered,
         unread,
     } = scan.unwrap_or(&indexed);
     let gone = |t: &&&Track| {
         let answered = answered.contains(&t.source_id) && !unread.contains(&t.uri);
-        answered || sources.get(&t.source_id).is_none()
+        let declared = sources.get(&t.source_id).is_some() || next.contains(&t.source_id);
+        answered || !declared
     };
     let mut same: HashMap<_, Vec<&Track>> = HashMap::new();
     for t in &index {

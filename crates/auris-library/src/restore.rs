@@ -73,6 +73,20 @@ pub struct UserBackup {
     kinds: BTreeMap<&'static str, serde_json::Value>,
     /// False for an Auris before #1165.
     has_records: bool,
+    /// Ids of the sources of its `config.toml`, if it has one.
+    sources: Option<HashSet<String>>,
+}
+
+/// What is read here of `config.toml`.
+#[derive(Deserialize)]
+struct Config {
+    #[serde(default)]
+    sources: Vec<ConfigSource>,
+}
+
+#[derive(Deserialize)]
+struct ConfigSource {
+    id: String,
 }
 
 /// How many entries of a kind a backup has, and how many have no music here.
@@ -117,11 +131,13 @@ impl UserBackup {
         let ids = ids.chain(data.match_choices.keys());
         let ids = ids.chain(data.tracks.iter().flat_map(|t| [&t.id, &t.uri]));
         let ids = ids.chain(data.albums.iter().flat_map(|(key, a)| [key, &a.id]));
-        let mut ids = ids.chain(data.artists.iter().flat_map(|(key, a)| [key, &a.id]));
-        // the keys of the album and the artist of a track are made of them
-        let tags = data.tracks.iter().flat_map(|t| [&t.album, &t.album_artist]);
-        let endless = |key: &&String| key.len() > MAX_KEY_BYTES;
-        if ids.any(|id| id.is_empty() || endless(&id)) || tags.filter(endless).count() > 0 {
+        let mut ids = ids.chain(data.artists.iter().map(|(_, a)| &a.id));
+        // the keys of the album and the artist of a track are made of them. A tag
+        // can be there and empty: so is the key of its artist
+        let names = data.tracks.iter().flat_map(|t| [&t.album, &t.album_artist]);
+        let mut names = names.chain(data.artists.iter().map(|(key, _)| key));
+        let endless = |key: &String| key.len() > MAX_KEY_BYTES;
+        if ids.any(|id| id.is_empty() || endless(id)) || names.any(endless) {
             return Err(AurisError::other("backup damaged: empty or endless id"));
         }
         Ok(())
@@ -189,6 +205,13 @@ impl UserBackup {
                 data.albums = records.albums;
                 data.artists = records.artists;
                 self.has_records = true;
+                return Ok(());
+            }
+            "config.toml" => {
+                // a damaged one is refused by who writes it
+                let config = std::str::from_utf8(bytes).ok();
+                let config = config.and_then(|text| toml::from_str::<Config>(text).ok());
+                self.sources = config.map(|c| c.sources.into_iter().map(|s| s.id).collect());
                 return Ok(());
             }
             _ => return Ok(()),
@@ -310,8 +333,11 @@ impl Library {
     pub fn restore_user_data(&self, mut backup: UserBackup) -> Result<Restored> {
         let store = &*self.covers;
         let grouping = waiting(|| store.grouping.lock_or_recover());
+        let mut next_sources = store.next_sources.lock_or_recover();
+        let next = backup.sources.take().unwrap_or(next_sources.clone());
         let user_data = hold(store);
-        backup.data = link(store, &self.sources, std::mem::take(&mut backup.data))?;
+        let data = std::mem::take(&mut backup.data);
+        backup.data = link(store, &self.sources, &next, data)?;
         // counted later, without what this library had
         let named: Vec<(&'static str, Vec<String>)> = backup
             .data
@@ -331,9 +357,10 @@ impl Library {
             .collect();
         let new_records = !(data.tracks.is_empty() && new.is_empty());
         replace_all(store, data, Records::from([(TREE_RESTORED, new)]))?;
+        *next_sources = next;
 
         let entries = self.count(named)?;
-        drop((user_data, grouping));
+        drop((user_data, next_sources, grouping));
         if new_records && let Err(e) = groups::regroup(store, 0) {
             // done again at the next start or scan
             tracing::warn!("library: albums of the restored tracks not made: {e}");
