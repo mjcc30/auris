@@ -201,9 +201,17 @@ mod tests {
         );
         assert_eq!(engine.prepare_done_uri.as_deref(), Some(NEXT));
         // Second tick: the preparation is in flight, no new spawn, and
-        // the next index is not recomputed.
+        // the next index is not recomputed. Not the preparation of above: its
+        // file does not exist, so it can end before this tick.
+        let (_msg_tx, msg_rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        engine.prepare_next = Some(PrepareHandle {
+            msg_rx,
+            cancel: cancel.clone(),
+        });
         engine.maybe_prepare_next();
-        assert!(engine.prepare_next.is_some());
+        let handle = engine.prepare_next.as_ref().expect("still in flight");
+        assert!(Arc::ptr_eq(&handle.cancel, &cancel), "a second spawn");
         cleanup(engine);
     }
 
