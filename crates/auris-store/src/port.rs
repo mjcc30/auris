@@ -41,6 +41,8 @@ pub trait OldPictures: Send + Sync {
     /// The picture of a track, if the store still has it. One that `cover` names
     /// is more recent.
     fn picture(&self, track_id: &str) -> Result<Option<Vec<u8>>>;
+    /// Whether `move_some` has something to do.
+    fn waiting(&self) -> bool;
     /// Gives some of those that wait to `keep`, a few at a time; `keep` may open a
     /// change. `false` once none is left, and never again.
     fn move_some(&self, keep: KeepPictures) -> Result<bool>;

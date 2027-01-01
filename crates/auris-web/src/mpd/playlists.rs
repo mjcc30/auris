@@ -117,18 +117,19 @@ fn recorded<'a>(
     songs: impl IntoIterator<Item = &'a Track>,
 ) -> CmdResult<Vec<String>> {
     let library = &ctx.state.library;
-    let mut ids = Vec::new();
-    for t in songs {
+    let mut songs: Vec<Track> = songs.into_iter().cloned().collect();
+    let mut new = Vec::new();
+    for t in &mut songs {
         if library.track(&t.id).is_some() {
-            ids.push(t.id.clone());
-        } else if let Some(known) = library.get_by_uri(&t.uri) {
-            ids.push(known.id);
-        } else {
-            library.upsert_track(t)?;
-            ids.push(t.id.clone());
+            continue;
+        }
+        match library.get_by_uri(&t.uri) {
+            Some(known) => t.id = known.id,
+            None => new.push(t),
         }
     }
-    Ok(ids)
+    library.upsert_tracks(new)?;
+    Ok(songs.into_iter().map(|t| t.id).collect())
 }
 
 /// Adds to a playlist at a place, else at its end, and creates it if needed.

@@ -341,8 +341,7 @@ impl Library {
     /// for a second or two on a large library.
     pub fn restore_user_data(&self, mut backup: UserBackup) -> Result<Restored> {
         let store = &*self.covers;
-        let grouping = waiting(|| store.grouping.lock_or_recover());
-        let mut next_sources = store.next_sources.lock_or_recover();
+        let mut next_sources = waiting(|| store.next_sources.lock_or_recover());
         let next = backup.sources.take().unwrap_or(next_sources.clone());
         let (new_records, entries) = self.change(|c| {
             let data = std::mem::take(&mut backup.data);
@@ -370,8 +369,8 @@ impl Library {
             Ok((!none, count(c, named)?))
         })?;
         *next_sources = next;
-        drop((next_sources, grouping));
-        if new_records && let Err(e) = groups::regroup(store, 0) {
+        drop(next_sources);
+        if new_records && let Err(e) = groups::regroup(&*self.store, 0) {
             // done again at the next start or scan
             tracing::warn!("library: albums of the restored tracks not made: {e}");
         }

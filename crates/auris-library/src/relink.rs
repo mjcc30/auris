@@ -5,7 +5,7 @@
 //! its tags (see `same_music`). An album or an artist is found by its id, then by
 //! its key. One that is not found keeps its id and its record in the index: a
 //! later scan that meets its address or its key gives it its music back. Until
-//! then its id is in `TREE_RESTORED`, for two reasons: `regroup` must not remove
+//! then it is marked as restored, for two reasons: `regroup` must not remove
 //! an album that has no track yet, and the end of a scan looks for the tracks
 //! that are elsewhere now.
 
@@ -16,10 +16,8 @@ use auris_sources::{SourcesManager, parse_src_uri};
 use auris_store::View;
 
 use crate::covers::CoverStore;
-use crate::disk::Index;
-use crate::index::extension_of;
+use crate::probe::extension_of;
 use crate::store::known;
-use crate::{TREE_RESTORED, se};
 
 /// How much the length of the same file can differ between two versions of Auris.
 const SAME_SECONDS: f64 = 2.0;
@@ -63,15 +61,6 @@ pub(crate) fn is_file(sources: &SourcesManager, t: &Track) -> bool {
         // not declared here, or not yet
         None => t.uri.starts_with("src://") && is_audio_file(&t.uri),
     }
-}
-
-/// A scan has read the file of this track.
-pub(crate) fn found(db: &Index, track_id: &str) -> Result<()> {
-    let tree = db.open_tree(TREE_RESTORED).map_err(se)?;
-    if tree.contains_key(track_id).map_err(se)? {
-        tree.remove(track_id).map_err(se)?;
-    }
-    Ok(())
 }
 
 /// Gives the user data of a backup the ids of this library, and leaves in it only
@@ -200,7 +189,6 @@ pub(crate) fn link_waiting(
     if store.store.view()?.restored()?.is_empty() {
         return Ok(());
     }
-    let _grouping = store.grouping.lock_or_recover();
     let next = store.next_sources.lock_or_recover();
     store.change(|c| {
         let mut lost = Vec::new();

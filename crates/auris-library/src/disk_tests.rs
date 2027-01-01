@@ -1,15 +1,17 @@
 //! A library on a disk whose free space the test gives.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use auris_core::{AurisError, FavKind, PinKind, ShareKind, SmartRules, Source, Track};
 use auris_sources::SourcesManager;
 
-use super::*;
-use crate::{Library, TREE_ALBUMS, groups};
+use crate::{Library, groups};
 
-const PLENTY: u64 = 10 * LOW_FREE_BYTES;
+const PLENTY: u64 = 1_280_000_000;
+/// Free space under which the store refuses to change.
+const MIN_FREE_BYTES: u64 = 64_000_000;
 /// The free space cannot be read.
 const UNKNOWN: u64 = u64::MAX;
 
@@ -72,7 +74,7 @@ impl Fixture {
         let open = || {
             let free = self.free.clone();
             let read = move || Some(free.load(Ordering::SeqCst)).filter(|f| *f != UNKNOWN);
-            Library::open_on(&self.root, self.sources.clone(), Box::new(read))
+            Library::open_on(&self.root, self.sources.clone(), Some(Box::new(read)))
         };
         // the previous library of the test may still be closing
         for _ in 0..100 {
@@ -124,20 +126,6 @@ fn a_start_on_a_full_disk_does_not_lose_the_index_956() {
 }
 
 #[test]
-fn only_unfinished_snapshots_are_removed_956() {
-    let f = fixture();
-    let dir = f.root.join("d");
-    std::fs::create_dir_all(&dir).unwrap();
-    let names = ["snap.0A", "snap.0B.generating", "db", "x.generating"];
-    for name in names {
-        std::fs::write(dir.join(name), b"x").unwrap();
-    }
-    remove_half_snapshots(&dir);
-    let left = names.map(|n| dir.join(n).exists());
-    assert_eq!(left, [true, false, true, true]);
-}
-
-#[test]
 fn a_full_disk_refuses_every_change_and_still_reads_956() {
     let f = fixture();
     let lib = f.open();
@@ -148,7 +136,7 @@ fn a_full_disk_refuses_every_change_and_still_reads_956() {
     let link = lib.create_share(ShareKind::Track, "t1", "T", None).unwrap();
     let source = f.sources.list()[0].id.clone();
     // a track without its album yet: something to repair
-    assert!(lib.tree(TREE_ALBUMS).is_empty());
+    assert!(lib.albums().is_empty());
 
     let changes = || -> Vec<(&str, auris_core::Result<()>)> {
         let rules = || serde_json::from_str::<SmartRules>(r#"{"rules":[]}"#).unwrap();
@@ -186,7 +174,7 @@ fn a_full_disk_refuses_every_change_and_still_reads_956() {
             ("loudness", lib.loudness_set("t1", -14.0)),
             ("cover", lib.put_cover("t1", b"other")),
             ("match", matches.set("spotify:track:x", "src://s/1.flac")),
-            ("repair", groups::regroup(&lib.covers, 0).map(drop)),
+            ("repair", groups::regroup(&*lib.store, 0).map(drop)),
             ("scan", lib.scan_source(&source)),
             ("scan all", lib.scan_all()),
             // last: once accepted, nothing is left for the others
@@ -249,7 +237,7 @@ fn a_disk_that_fills_up_during_a_scan_says_so_956() {
             Some(if room { PLENTY } else { 0 })
         }
     };
-    let lib = Library::open_on(&f.root, f.sources.clone(), Box::new(read)).unwrap();
+    let lib = Library::open_on(&f.root, f.sources.clone(), Some(Box::new(read))).unwrap();
     let source = f.sources.list()[0].id.clone();
     // enough to start the scan, not to read its file
     left.store(1, Ordering::SeqCst);
@@ -267,113 +255,6 @@ fn a_disk_that_fills_up_during_a_scan_says_so_956() {
 }
 
 #[test]
-fn the_room_left_goes_down_in_steps_956() {
-    assert_eq!(room_in(0), Room::Full);
-    assert_eq!(room_in(MIN_FREE_BYTES - 1), Room::Full);
-    assert_eq!(room_in(MIN_FREE_BYTES), Room::Low);
-    assert_eq!(room_in(MIN_FREE_BYTES * 3 / 2), Room::Low);
-    assert_eq!(room_in(LOW_FREE_BYTES - 1), Room::Low);
-    assert_eq!(room_in(LOW_FREE_BYTES), Room::Enough);
-}
-
-#[test]
-fn only_a_full_disk_is_told_as_one_956() {
-    let told = |kind| crate::se(Error::new(kind, "x").into());
-    assert!(matches!(
-        told(ErrorKind::StorageFull),
-        AurisError::DiskFull(_)
-    ));
-    assert!(matches!(told(ErrorKind::NotFound), AurisError::Storage(_)));
-}
-
-#[test]
-fn the_log_says_each_step_once_956() {
-    use Room::{Enough, Full, Low};
-    let mut told = Enough;
-    let said = [
-        Enough, Low, Low, Full, Full, Low, Full, Enough, Enough, Full, Enough,
-    ]
-    .map(|room| news(&mut told, room));
-    let expected = [
-        None,
-        Some(Low),
-        None,
-        Some(Full),
-        None,
-        // around the limit, nothing new
-        None,
-        None,
-        Some(Enough),
-        None,
-        Some(Full),
-        Some(Enough),
-    ];
-    assert_eq!(said, expected);
-}
-
-#[test]
-fn the_reserve_is_kept_only_with_plenty_of_room_956() {
-    let f = fixture();
-    let reserve = f.index().join(RESERVE);
-    f.set_free(LOW_FREE_BYTES - 1);
-    drop(f.open());
-    assert!(!reserve.exists());
-    f.set_free(PLENTY);
-    drop(f.open());
-    assert_eq!(std::fs::metadata(&reserve).unwrap().len(), 2_000_000);
-}
-
-#[test]
-fn a_start_on_a_full_disk_uses_the_reserve_956() {
-    let f = fixture();
-    let dir = f.root.join("d");
-    std::fs::create_dir_all(&dir).unwrap();
-    let reserve = dir.join(RESERVE);
-    let half = dir.join("snap.0B.generating");
-    let error = |kind| -> sled::Result<()> { Err(Error::new(kind, "x").into()) };
-    // fails like sled as long as the reserve takes the room
-    let full = || {
-        assert!(!half.exists());
-        if reserve.exists() {
-            std::fs::write(&half, b"x").unwrap();
-            return error(ErrorKind::StorageFull);
-        }
-        Ok(())
-    };
-
-    std::fs::write(&reserve, b"x").unwrap();
-    open_with(&dir, full).unwrap();
-    assert!(!reserve.exists());
-
-    // any other error leaves it, and without one the error is the one of sled
-    std::fs::write(&reserve, b"x").unwrap();
-    assert!(open_with(&dir, || error(ErrorKind::PermissionDenied)).is_err());
-    assert!(reserve.exists());
-    std::fs::remove_file(&reserve).unwrap();
-    assert!(open_with(&dir, || error(ErrorKind::StorageFull)).is_err());
-}
-
-#[test]
-fn the_free_space_is_read_from_the_folder_itself_1121() {
-    let dir = std::env::temp_dir();
-    let read = available_bytes(&dir).expect("free space of the temporary folder");
-    let same = fs2::available_space(&dir).unwrap();
-    // others write on this disk between the two readings
-    assert!(read.abs_diff(same) < 1_000_000_000, "{read} {same}");
-    // a folder that is not there has no reading, not the one of the volume
-    // that its path names
-    assert_eq!(available_bytes(&dir.join("auris-not-there-1121")), None);
-
-    // past the 260 characters at which Windows stops by default
-    let base = dir.join(format!("auris-long-1121-{}", std::process::id()));
-    let long = (0..8).fold(base.clone(), |path, _| path.join("d".repeat(40)));
-    std::fs::create_dir_all(&long).unwrap();
-    let read = available_bytes(&long);
-    std::fs::remove_dir_all(&base).unwrap();
-    assert!(read.is_some(), "no reading of a long path");
-}
-
-#[test]
 fn a_long_list_is_one_write_1160() {
     let f = fixture();
     // the free space is read once per write
@@ -385,7 +266,7 @@ fn a_long_list_is_one_write_1160() {
             Some(PLENTY)
         }
     };
-    let lib = Library::open_on(&f.root, f.sources.clone(), Box::new(free)).unwrap();
+    let lib = Library::open_on(&f.root, f.sources.clone(), Some(Box::new(free))).unwrap();
     let ids: Vec<String> = (0..100).map(|n| format!("t{n}")).collect();
     let stars: Vec<_> = ids.iter().map(|id| (FavKind::Track, &id[..])).collect();
     let plays: Vec<_> = ids.iter().map(|id| (&id[..], Some(1))).collect();
@@ -438,7 +319,7 @@ fn a_change_that_waits_does_not_stop_the_server_1160() {
         .build()
         .unwrap();
     // another change, on a disk that takes its time
-    let busy = lib.covers.keeping.lock_or_recover();
+    let busy = lib.store.change().unwrap();
     let change = rt.spawn({
         let lib = lib.clone();
         async move { lib.toggle_favorite(FavKind::Track, "t1") }

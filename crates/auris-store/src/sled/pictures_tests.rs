@@ -1,5 +1,5 @@
 //! Migration of an index that holds its pictures, stopped at every step. The
-//! whole library does it in `migrate_tests` of `auris-library`.
+//! whole library does it in `tests/older_index.rs` of `auris-library`.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -182,7 +182,7 @@ fn a_kill_around_the_renames_loses_nothing_935() {
 fn an_old_index_that_kills_the_server_is_left_alone_935() {
     let old = old_index();
     let store = old.store();
-    let progress = store.progress().unwrap();
+    let progress = store.shared.progress().unwrap();
     for _ in 1..MAX_TRIES {
         store.start_try(&progress).unwrap();
     }
@@ -195,7 +195,7 @@ fn an_old_index_that_kills_the_server_is_left_alone_935() {
     drop((progress, store));
 
     let store = old.store();
-    let progress = store.progress().unwrap();
+    let progress = store.shared.progress().unwrap();
     for _ in 2..MAX_TRIES {
         store.start_try(&progress).unwrap();
     }
@@ -206,7 +206,7 @@ fn an_old_index_that_kills_the_server_is_left_alone_935() {
 /// Leaves in the middle of a batch; the deaths counted at the next start.
 fn leave_during_a_batch(old: &Old, stop: bool) -> u8 {
     let store = old.store();
-    let progress = store.progress().unwrap();
+    let progress = store.shared.progress().unwrap();
     store.start_try(&progress).unwrap();
     if stop {
         store.stop().unwrap();
@@ -214,7 +214,7 @@ fn leave_during_a_batch(old: &Old, stop: bool) -> u8 {
         store.start_try(&progress).unwrap();
     }
     drop((progress, store));
-    tries(&old.store().progress().unwrap()).unwrap()
+    tries(&old.store().shared.progress().unwrap()).unwrap()
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn a_disk_that_fills_up_stops_the_migration_before_a_batch_935() {
     let err = old.batch(&store, usize::MAX).unwrap_err();
     assert!(err.to_string().contains("free some space"), "{err}");
     assert_eq!(old.kept.borrow().len(), before);
-    let progress = store.progress().unwrap();
+    let progress = store.shared.progress().unwrap();
     assert_eq!(progress.get(TRIES).unwrap(), None, "not a death");
     drop((progress, store));
     old.assert_migrates();

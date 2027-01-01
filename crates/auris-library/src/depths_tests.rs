@@ -79,10 +79,9 @@ impl Music {
         self.lib.upsert_track(&t).unwrap();
     }
 
-    /// Forgets the list made at the start, as before the first one.
-    fn forget_list(&self) {
-        let unread = self.lib.covers.db.open_tree(TREE_UNREAD).unwrap();
-        unread.remove(LISTED).unwrap();
+    /// The first start, with the tracks added since the opening.
+    fn make_list(&self) {
+        make_list(&self.lib.covers).unwrap();
     }
 
     /// One start: how many tracks are left to read, then how many changed.
@@ -108,7 +107,7 @@ impl Music {
 fn a_file_out_of_reach_is_read_at_a_later_start_1089() {
     let music = Music::new();
     music.add_track(&music.source);
-    music.forget_list();
+    music.make_list();
     assert_eq!(music.start(), (1, 0));
     assert_eq!(music.bits(), 16);
     music.add_file();
@@ -135,7 +134,7 @@ fn a_track_of_a_stream_is_never_opened_1089() {
     deezer.kind = SourceKind::Deezer;
     music.sources.add(deezer).unwrap();
     music.add_track("deezer");
-    music.forget_list();
+    music.make_list();
     assert_eq!(music.start(), (1, 0));
     assert_eq!(music.start(), (0, 0));
 }

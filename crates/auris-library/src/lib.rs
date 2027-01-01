@@ -1,4 +1,4 @@
-//! Music library: persistent index (sled), source scanning,
+//! Music library: index (kept by `auris-store`), source scanning,
 //! album/artist aggregation, simple full-text search, covers.
 
 use std::collections::HashMap;
@@ -9,24 +9,24 @@ use auris_core::{
     Album, Artist, AurisError, DecadeFacet, GenreFacet, MatchOverrides, MutexExt, Result, Track,
 };
 use auris_sources::SourcesManager;
-use auris_store::Store;
+use auris_store::{FreeBytes, Store};
+
+use crate::store::known;
 
 mod app_queue;
-mod blobs;
 mod bookmarks;
 mod browse;
 mod caches;
 mod changes;
 mod covers;
 mod depths;
-mod disk;
 mod favorites;
 mod groups;
 mod history;
 mod index;
 mod match_overrides;
-mod migrate;
 mod playlists;
+mod probe;
 mod ratings;
 mod relink;
 mod restore;
@@ -34,8 +34,8 @@ mod scan;
 mod search;
 mod shares;
 mod smart;
-mod snapshot;
 mod store;
+mod walk;
 pub use changes::LibraryChanges;
 pub use covers::CoverPart;
 pub use playlists::Songs;
@@ -47,35 +47,13 @@ pub use search::SEARCH_CAP;
 pub use smart::eval_smart_tracks;
 
 /// What the library writes in the data directory, for a factory reset.
-pub const DATA_DIRS: [&str; 4] = [
-    migrate::INDEX_DIR,
-    migrate::COPY_DIR,
-    migrate::OLD_DIR,
-    covers::COVERS_DIR,
-];
+pub const DATA_DIRS: [&str; 4] = {
+    let [index, copy, old] = auris_store::DATA_DIRS;
+    [index, copy, old, covers::COVERS_DIR]
+};
 
-const TREE_TRACKS: &str = "tracks";
-const TREE_BY_URI: &str = "by_uri";
-/// Pictures stored by an Auris older than #935, see `covers`.
-const TREE_COVERS: &str = "covers";
-const TREE_ALBUMS: &str = "albums";
-const TREE_ALBUM_BY_KEY: &str = "album_by_key";
-const TREE_ARTISTS: &str = "artists";
-const TREE_ARTIST_BY_KEY: &str = "artist_by_key";
-
-const TREE_SHARES: &str = "shares";
-const TREE_BIOS: &str = "bios";
-const TREE_FAVS: &str = "favs";
-const TREE_PINS: &str = "pins";
-/// Integrated loudness (LUFS) measured per track, cached (#37).
-const TREE_LUFS: &str = "lufs";
-/// Ratings of the Subsonic apps (#1086).
-const TREE_RATINGS: &str = "ratings";
-/// Ids of the records of a backup whose music no scan has found yet, see `relink`.
-const TREE_RESTORED: &str = "restored";
-
-/// Memoization of aggregated lists: avoids re-reading/sorting/decoding the whole index
-/// sled on every UI request (16k tracks = several tens of ms, felt as
+/// Memoization of aggregated lists: avoids re-reading/sorting/decoding the whole
+/// index on every UI request (16k tracks = several tens of ms, felt as
 /// a long load on every navigation). Invalidated on any mutation.
 #[derive(Default)]
 struct Memos {
@@ -88,65 +66,43 @@ struct Memos {
 
 pub struct Library {
     store: Arc<dyn Store>,
-    db: disk::Index,
     covers: Arc<covers::CoverStore>,
     sources: Arc<SourcesManager>,
     scan_status: Arc<Mutex<ScanStatus>>,
     memo: Arc<Mutex<Memos>>,
     changes: changes::Changes,
     /// Owns the `match_overrides` store handed (weakly) to the sources (#832):
-    /// dropping the library releases the sled lock on the data dir.
+    /// dropping the library releases the lock on the data dir.
     _match_overrides: Arc<dyn MatchOverrides>,
 }
 
 fn enc<T: serde::Serialize>(v: &T) -> Result<Vec<u8>> {
     serde_json::to_vec(v).map_err(|e| AurisError::Storage(e.to_string()))
 }
-fn dec<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
-    serde_json::from_slice(bytes).map_err(|e| AurisError::Storage(e.to_string()))
-}
-/// Conversion of sled errors into AurisError.
-fn se(e: sled::Error) -> AurisError {
-    match e {
-        sled::Error::Io(e) if e.kind() == std::io::ErrorKind::StorageFull => {
-            AurisError::DiskFull(e.to_string())
-        }
-        e => AurisError::Storage(e.to_string()),
-    }
-}
 
 impl Library {
-    /// Opens (or creates) the library in `data_dir/library`.
+    /// Opens (or creates) the library in `data_dir`.
     pub fn open(data_dir: &Path, sources: Arc<SourcesManager>) -> Result<Self> {
-        let dir = data_dir.join(migrate::INDEX_DIR);
-        let free = Box::new(move || disk::available_bytes(&dir));
-        Self::open_on(data_dir, sources, free)
+        Self::open_on(data_dir, sources, None)
     }
 
+    /// `free` replaces the reading of the free space of the disk.
     fn open_on(
         data_dir: &Path,
         sources: Arc<SourcesManager>,
-        free: disk::FreeBytes,
+        free: Option<FreeBytes>,
     ) -> Result<Self> {
-        let db = migrate::open_index(data_dir, migrate::COPY_FREE_BYTES)?;
-        let free: Arc<dyn Fn() -> Option<u64> + Send + Sync> = free.into();
-        let store: Arc<dyn Store> = {
-            let free = free.clone();
-            auris_store::sled_on(db.clone(), data_dir, Some(Box::new(move || free())))?.into()
-        };
-        let index = data_dir.join(migrate::INDEX_DIR);
-        let db = disk::Index::new(db, &index, Box::new(move || free()));
-        let covers = Arc::new(covers::CoverStore::open(data_dir, &db, store.clone())?);
+        let store: Arc<dyn Store> = auris_store::open_sled(data_dir, free)?.into();
+        let covers = Arc::new(covers::CoverStore::open(data_dir, store.clone())?);
         let choices: Arc<dyn MatchOverrides> =
             Arc::new(match_overrides::StoredChoices(store.clone()));
         sources.set_match_overrides(&choices);
-        migrate::spawn(data_dir, &covers);
+        covers::move_old(&covers);
         let memo = Arc::new(Mutex::new(Memos::default()));
         groups::spawn(&covers, &memo)?;
         depths::spawn(&covers, &sources, &memo);
         Ok(Library {
             store,
-            db,
             covers,
             sources,
             scan_status: Arc::new(Mutex::new(ScanStatus::default())),
@@ -161,35 +117,34 @@ impl Library {
         *self.memo.lock_or_recover() = Memos::default();
     }
 
-    /// Puts the index on disk: call it before the process ends. Gives up after
-    /// 5 s: Docker kills a container that takes 10 s to stop.
+    /// Call it before the process ends. Every change is on the disk already; an
+    /// orderly stop is told to the move of the pictures of an older Auris.
     pub fn flush(&self) -> Result<()> {
-        let limit = std::time::Duration::from_secs(5);
-        let covers = self.covers.clone();
-        covers::within(limit, move || {
-            // both, even if the first is refused
-            migrate::stop_counting(&covers).and(covers.flush(limit))
-        })
+        if let Some(old) = self.store.old_pictures() {
+            old.stop()?;
+        }
+        Ok(())
     }
 
     /// Track whose picture stands for an album or an artist. Only reads their
     /// entry: a sync asks for hundreds of them.
     pub fn cover_track_id(&self, album_or_artist_id: &str) -> Option<String> {
-        let entry = |tree| self.tree(tree).get(album_or_artist_id).ok().flatten();
-        if let Some(album) = entry(TREE_ALBUMS) {
-            return dec::<Album>(&album).ok()?.cover_track_id;
-        }
-        dec::<Artist>(&entry(TREE_ARTISTS)?).ok()?.cover_track_id
+        self.read(|v| {
+            if let Some(album) = known(v.album(album_or_artist_id))? {
+                return Ok(album.cover_track_id);
+            }
+            let artist = known(v.artist(album_or_artist_id))?;
+            Ok(artist.and_then(|a| a.cover_track_id))
+        })
     }
 
     pub fn sources(&self) -> Arc<SourcesManager> {
         self.sources.clone()
     }
-
-    fn tree(&self, name: &str) -> disk::Tree {
-        self.db.open_tree(name).expect("tree sled ouverte a l'init")
-    }
 }
 
 /// HashMap utility for API responses.
 pub type TrackMap = HashMap<String, Track>;
+
+#[cfg(test)]
+mod disk_tests;

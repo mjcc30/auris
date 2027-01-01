@@ -5,6 +5,7 @@ use axum::{Json, extract::State};
 use serde::Deserialize;
 
 use auris_core::{AurisError, BrowseEntry, SourceKind, Track};
+use auris_library::Library;
 
 use crate::{ApiError, ApiResult, AppState, offload_io};
 
@@ -43,29 +44,32 @@ pub(crate) struct QueueAddBody {
     pub(crate) title: Option<String>,
 }
 
+/// The queue with the tracks of the library where the uri is scanned: the id of
+/// the current track must stay the library one, otherwise "Share" returns
+/// "track not found". The others are recorded: id lookups (lyrics / infos /
+/// share / cover) must land on the track, even if it comes from Browse. http(s)
+/// URIs (web radios) and Spotify tracks (#582, found on a source only when
+/// played) are NOT recorded: they are not files.
+fn in_library(library: &Library, mut queue: Vec<Track>) -> Vec<Track> {
+    let mut new = Vec::new();
+    for t in &mut queue {
+        match library.get_by_uri(&t.uri) {
+            Some(known) => *t = known,
+            None if not_a_file(&t.uri) => {}
+            None => new.push(t),
+        }
+    }
+    let _ = library.upsert_tracks(new);
+    queue
+}
+
 pub(crate) async fn post_play(
     State(s): State<AppState>,
     Json(body): Json<PlayBody>,
 ) -> ApiResult<Json<auris_core::PlayerState>> {
     if let Some(queue) = body.queue {
         let idx = body.index.unwrap_or(0);
-        // Adopts the real library Tracks when the uri is scanned:
-        // the id of the current track must stay the library one,
-        // otherwise "Share" returns "track not found".
-        let queue = queue
-            .into_iter()
-            .map(|t| s.library.get_by_uri(&t.uri).unwrap_or(t))
-            .collect::<Vec<_>>();
-        // Records played tracks into the library: id lookups
-        // (lyrics / infos / share / cover) must land on the
-        // track, even if it comes from Browse and was not scanned.
-        // http(s) URIs (web radios) and Spotify tracks (#582, found on
-        // a source only when played) are NOT recorded: they are not files.
-        for t in &queue {
-            if !not_a_file(&t.uri) {
-                let _ = s.library.upsert_track(t);
-            }
-        }
+        let queue = in_library(&s.library, queue);
         s.engine.play_queue(queue, idx);
     } else if let Some(track_id) = body.track_id {
         let t = s
@@ -214,7 +218,7 @@ async fn resolve(
         Err(e) if strict && !listable => return Err(e),
         stat => stat.ok(),
     };
-    let tracks = match entry {
+    let mut tracks = match entry {
         // without tags nor a UI title, the entry's name is the title (#1139)
         Some(e) if !e.is_dir && (e.meta.is_some() || title.is_none()) => vec![adopt(s, e)],
         Some(e) if !e.is_dir => vec![named(s, uri, title)],
@@ -235,9 +239,7 @@ async fn resolve(
         None if !listable => vec![named(s, uri, title)],
         _ => listed_tracks(s, uri, title).await?,
     };
-    for t in &tracks {
-        let _ = s.library.upsert_track(t);
-    }
+    let _ = s.library.upsert_tracks(&mut tracks);
     Ok(tracks)
 }
 

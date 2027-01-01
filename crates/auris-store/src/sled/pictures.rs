@@ -20,8 +20,8 @@ use auris_core::MutexExt;
 use sled::Tree;
 
 use super::blobs::Blobs;
-use super::disk::{flush, open_db, room};
-use super::{LARGE_LIMIT, OLD_COVERS, SledStore, TRACKS, error, io_error};
+use super::disk::{flush, open_db, room, within};
+use super::{LARGE_LIMIT, OLD_COVERS, Shared, SledStore, TRACKS, error, io_error};
 use crate::{KeepPictures, OldPictures, Result, StoreError};
 
 pub(super) const INDEX_DIR: &str = "library";
@@ -140,8 +140,12 @@ impl OldPictures for SledStore {
         Ok(found.map(|picture| picture.to_vec()))
     }
 
+    fn waiting(&self) -> bool {
+        self.old.exists()
+    }
+
     fn move_some(&self, keep: KeepPictures) -> Result<bool> {
-        if !self.old.exists() {
+        if !self.waiting() {
             return Ok(false);
         }
         let moved = self.move_batch(BATCH_BYTES, keep).and_then(|more| {
@@ -162,15 +166,25 @@ impl OldPictures for SledStore {
 
     /// Takes the batch in progress out of the count, and only that one.
     fn stop(&self) -> Result<()> {
-        let mut counting = self.counting.lock_or_recover();
-        if std::mem::replace(&mut *counting, Counting::Stopped) != Counting::Counted {
-            return Ok(());
-        }
-        let progress = self.progress()?;
-        self.shared.disk.check(0)?;
-        let tries = tries(&progress)?.saturating_sub(1);
-        progress.insert(TRIES, &[tries]).map_err(error)?;
-        flush(&progress, &self.shared.blobs, STOP_LIMIT)
+        let shared = self.shared.clone();
+        // all of it: sled may be stuck
+        within(STOP_LIMIT, move || {
+            let mut counting = shared.counting.lock_or_recover();
+            if std::mem::replace(&mut *counting, Counting::Stopped) != Counting::Counted {
+                return Ok(());
+            }
+            let progress = shared.progress()?;
+            shared.disk.check(0)?;
+            let tries = tries(&progress)?.saturating_sub(1);
+            progress.insert(TRIES, &[tries]).map_err(error)?;
+            flush(&progress, &shared.blobs, STOP_LIMIT)
+        })
+    }
+}
+
+impl Shared {
+    fn progress(&self) -> Result<Tree> {
+        self.db.open_tree(MIGRATION).map_err(error)
     }
 }
 
@@ -180,15 +194,11 @@ fn tries(progress: &Tree) -> Result<u8> {
 }
 
 impl SledStore {
-    fn progress(&self) -> Result<Tree> {
-        self.shared.db.open_tree(MIGRATION).map_err(error)
-    }
-
     /// Moves about `max_bytes` of pictures; `false` when none is left.
     fn move_batch(&self, max_bytes: usize, keep: KeepPictures) -> Result<bool> {
         let shared = &self.shared;
         let started = shared.db.tree_names().iter().any(|t| *t == MIGRATION);
-        if started && self.progress()?.contains_key(DONE).map_err(error)? {
+        if started && shared.progress()?.contains_key(DONE).map_err(error)? {
             return Ok(false);
         }
         // the pictures of a batch, and as much left for the index and the rest;
@@ -196,7 +206,7 @@ impl SledStore {
         // enough for sled to destroy the index
         let needed = (max_bytes as u64).saturating_mul(2);
         room(fs2::available_space(&self.old).ok(), needed)?;
-        let progress = self.progress()?;
+        let progress = shared.progress()?;
         self.start_try(&progress)?;
         let moved = self.give_batch(&progress, max_bytes, keep);
         self.end_try(&progress)?;
@@ -213,7 +223,7 @@ impl SledStore {
             )));
         }
         {
-            let mut counting = self.counting.lock_or_recover();
+            let mut counting = self.shared.counting.lock_or_recover();
             if *counting == Counting::Stopped {
                 return Ok(());
             }
@@ -227,7 +237,7 @@ impl SledStore {
     /// `TRIES` is still set only if the process died on the way.
     fn end_try(&self, progress: &Tree) -> Result<()> {
         {
-            let mut counting = self.counting.lock_or_recover();
+            let mut counting = self.shared.counting.lock_or_recover();
             self.shared.disk.check(0)?;
             progress.remove(TRIES).map_err(error)?;
             if *counting == Counting::Counted {

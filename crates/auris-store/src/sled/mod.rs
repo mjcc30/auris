@@ -128,10 +128,9 @@ pub(crate) struct SledStore {
     writer: Mutex<()>,
     /// Folder of the index before #935, if its pictures still have to move.
     old: PathBuf,
-    counting: Mutex<Counting>,
 }
 
-/// What the thread that undoes a change needs too.
+/// What a thread left behind by `within` needs too.
 struct Shared {
     db: sled::Db,
     disk: Disk,
@@ -139,6 +138,7 @@ struct Shared {
     has_cover_refs: AtomicBool,
     /// Threads that have a view, with what it must go on seeing, or a change.
     holders: Mutex<HashMap<ThreadId, Option<Overlay>>>,
+    counting: Mutex<Counting>,
 }
 
 impl SledStore {
@@ -167,12 +167,12 @@ impl SledStore {
             blobs: Arc::new(Blobs::open(&dir)),
             has_cover_refs: AtomicBool::new(has_cover_refs),
             holders: Mutex::default(),
+            counting: Mutex::default(),
         };
         Ok(SledStore {
             shared: Arc::new(shared),
             writer: Mutex::new(()),
             old: data_dir.join(pictures::OLD_DIR),
-            counting: Mutex::default(),
         })
     }
 

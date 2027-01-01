@@ -1,29 +1,19 @@
 //! Cover images: one file per distinct picture in `library-covers/`, named by
-//! its sha256. The index only holds the digest of the picture of each track:
-//! sled keeps every large value it has read or written in memory (#935).
+//! its sha256. The store only holds the digest of the picture of each track
+//! (#935), and the pictures an older Auris put in it until they are moved here.
 
 use std::collections::HashSet;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, mpsc};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use auris_core::{AurisError, MutexExt, Result, contain, to_hex, write_atomic};
-use auris_store::{Change, Store};
-use sha2::{Digest, Sha256};
+use auris_store::{Change, Digest, Store, StoreError};
+use sha2::{Digest as _, Sha256};
 
-use crate::blobs::Blobs;
-use crate::disk::{Index, Tree};
-use crate::migrate::Counting;
 use crate::store::{change, waiting};
-use crate::{TREE_COVERS, se};
 
 pub(crate) const COVERS_DIR: &str = "library-covers";
-/// Track id -> sha256 of its picture. Not `covers`: an older Auris would serve
-/// the digest as an image.
-const TREE_COVER_REFS: &str = "cover_refs";
-/// Time left to the disk at the end of a scan or of a copy.
-pub(crate) const FLUSH_LIMIT: Duration = Duration::from_secs(60);
 
 /// A part of a picture, for who sends it piece by piece.
 pub struct CoverPart {
@@ -51,54 +41,36 @@ impl CoverPart {
     }
 }
 
+/// Where the picture of a track is.
+enum Picture {
+    File(PathBuf, Digest),
+    /// Still in the store.
+    Old(Vec<u8>),
+}
+
+/// What the threads in the background need of a library: dropped with it, they
+/// stop.
 pub(crate) struct CoverStore {
     pub(crate) store: Arc<dyn Store>,
-    pub(crate) db: Index,
     dir: PathBuf,
-    /// Created by the first write, see `open`.
-    refs: OnceLock<Tree>,
-    /// Pictures an older Auris stored in the index. Empty, unless they could
-    /// not be moved out (see `migrate`).
-    inline: Tree,
-    /// Held from the file to its reference, so that `sweep` sees both or none.
+    /// Held from the file to its digest in the store, so that `sweep` sees both
+    /// or none. Taken before a change.
     writing: Mutex<()>,
-    pub(crate) counting: Mutex<Counting>,
-    /// Held while the albums and artists of a track change, see `groups`.
-    pub(crate) grouping: Mutex<()>,
-    /// Held by a change of what the user keeps, and by `regroup`, which does not
-    /// write through the store yet. Taken after `grouping`.
-    pub(crate) keeping: Mutex<()>,
     /// Sources of the `config.toml` a restore has put back: the next start reads
-    /// it. Taken after `grouping`, see `relink`.
+    /// it. Taken before a change, see `relink`.
     pub(crate) next_sources: Mutex<HashSet<String>>,
 }
 
 impl CoverStore {
-    pub(crate) fn open(data_dir: &Path, db: &Index, store: Arc<dyn Store>) -> Result<Self> {
+    pub(crate) fn open(data_dir: &Path, store: Arc<dyn Store>) -> Result<Self> {
         let dir = data_dir.join(COVERS_DIR);
         std::fs::create_dir_all(&dir)?;
-        let store = CoverStore {
+        Ok(CoverStore {
             store,
-            db: db.clone(),
             dir,
-            refs: OnceLock::new(),
-            inline: db.open_tree(TREE_COVERS).map_err(se)?,
             writing: Mutex::new(()),
-            counting: Mutex::default(),
-            grouping: Mutex::new(()),
-            keeping: Mutex::new(()),
             next_sources: Mutex::default(),
-        };
-        // An index that still has its pictures may be on a full disk, and a
-        // single write makes sled move whole segments: opening writes nothing.
-        let known = db
-            .tree_names()
-            .iter()
-            .any(|t| t == TREE_COVER_REFS.as_bytes());
-        if known || store.inline.is_empty() {
-            store.refs()?;
-        }
-        Ok(store)
+        })
     }
 
     /// `store::change`, for who has no `Library`.
@@ -106,33 +78,29 @@ impl CoverStore {
         &self,
         work: impl FnOnce(&mut dyn Change) -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
-        let _keeping = waiting(|| self.keeping.lock_or_recover());
         change(&*self.store, work)
     }
 
-    fn refs(&self) -> Result<&Tree> {
-        if let Some(refs) = self.refs.get() {
-            return Ok(refs);
-        }
-        let refs = self.db.open_tree(TREE_COVER_REFS).map_err(se)?;
-        Ok(self.refs.get_or_init(|| refs))
-    }
-
-    fn digest(&self, track_id: &[u8]) -> sled::Result<Option<sled::IVec>> {
-        self.refs.get().map_or(Ok(None), |refs| refs.get(track_id))
-    }
-
-    fn file(&self, digest: &[u8]) -> PathBuf {
+    fn file(&self, digest: &Digest) -> PathBuf {
         self.dir.join(to_hex(digest))
     }
 
+    fn find(&self, track_id: &str) -> Option<Picture> {
+        let digest = self.store.view().and_then(|v| v.cover(track_id)).ok()?;
+        if let Some(digest) = digest {
+            return Some(Picture::File(self.file(&digest), digest));
+        }
+        let old = self.store.old_pictures()?;
+        old.picture(track_id).ok()?.map(Picture::Old)
+    }
+
     pub(crate) fn get(&self, track_id: &str) -> Option<Vec<u8>> {
-        let Some(digest) = self.digest(track_id.as_bytes()).ok()? else {
-            return self.inline.get(track_id).ok()?.map(|v| v.to_vec());
+        let (path, digest) = match self.find(track_id)? {
+            Picture::File(path, digest) => (path, digest),
+            Picture::Old(bytes) => return Some(bytes),
         };
-        let path = self.file(&digest);
         let bytes = std::fs::read(&path).ok()?;
-        if Sha256::digest(&bytes)[..] != digest[..] {
+        if Sha256::digest(&bytes)[..] != digest {
             remove_damaged(&path);
             return None;
         }
@@ -142,16 +110,15 @@ impl CoverStore {
     /// `most` bytes of the picture from `offset`, without the rest in memory. The
     /// first part checks the whole file, as `get` does.
     pub(crate) fn part(&self, track_id: &str, offset: u64, most: usize) -> Option<CoverPart> {
-        let Some(digest) = self.digest(track_id.as_bytes()).ok()? else {
-            let bytes = self.inline.get(track_id).ok()??;
-            return CoverPart::read(Cursor::new(bytes), offset, most).ok();
+        let (path, digest) = match self.find(track_id)? {
+            Picture::File(path, digest) => (path, digest),
+            Picture::Old(bytes) => return CoverPart::read(Cursor::new(bytes), offset, most).ok(),
         };
-        let path = self.file(&digest);
         let mut file = std::fs::File::open(&path).ok()?;
         if offset == 0 {
             let mut found = Sha256::new();
             io::copy(&mut file, &mut found).ok()?;
-            if found.finalize()[..] != digest[..] {
+            if found.finalize()[..] != digest {
                 remove_damaged(&path);
                 return None;
             }
@@ -159,78 +126,73 @@ impl CoverStore {
         CoverPart::read(file, offset, most).ok()
     }
 
-    /// Whether `get` has a picture to read, without reading it.
+    /// Whether `get` has a picture to read, without checking it.
     pub(crate) fn has(&self, track_id: &str) -> bool {
-        match self.digest(track_id.as_bytes()) {
-            Ok(Some(digest)) => self.file(&digest).is_file(),
-            Ok(None) => self.inline.contains_key(track_id).unwrap_or(false),
-            Err(_) => false,
+        match self.find(track_id) {
+            Some(Picture::File(path, _)) => path.is_file(),
+            found => found.is_some(),
         }
+    }
+
+    /// To hold from `write` to the change that names the picture.
+    pub(crate) fn writing(&self) -> MutexGuard<'_, ()> {
+        waiting(|| self.writing.lock_or_recover())
+    }
+
+    /// Writes the file of a picture. The caller holds `writing`.
+    pub(crate) fn write(&self, digest: &Digest, picture: &[u8]) -> Result<()> {
+        let path = self.file(digest);
+        // the length: a power cut can leave a truncated file
+        if !std::fs::metadata(&path).is_ok_and(|m| m.len() == picture.len() as u64) {
+            // a factory reset deletes the folder while the server runs
+            std::fs::create_dir_all(&self.dir)?;
+            write_atomic(&path, picture)?;
+        }
+        Ok(())
     }
 
     /// Stores (or replaces) the picture of a track.
-    pub(crate) fn put(&self, track_id: &str, bytes: &[u8]) -> Result<()> {
-        let _writing = self.writing.lock_or_recover();
-        self.store(track_id.as_bytes(), bytes)
-    }
-
-    /// `put` for a picture of the old index: one stored since then wins.
-    pub(crate) fn import(&self, track_id: &[u8], bytes: &[u8]) -> Result<()> {
-        let _writing = self.writing.lock_or_recover();
-        if self.digest(track_id).map_err(se)?.is_some() {
-            return Ok(());
-        }
-        self.store(track_id, bytes)
-    }
-
-    fn store(&self, track_id: &[u8], bytes: &[u8]) -> Result<()> {
+    pub(crate) fn put(&self, track_id: &str, picture: &[u8]) -> Result<()> {
         // before the file: it takes room too
-        self.db.check().map_err(se)?;
-        let digest = Sha256::digest(bytes);
-        let path = self.file(&digest);
-        // the length: a power cut can leave a truncated file
-        if !std::fs::metadata(&path).is_ok_and(|m| m.len() == bytes.len() as u64) {
-            // a factory reset deletes the folder while the server runs
-            std::fs::create_dir_all(&self.dir)?;
-            write_atomic(&path, bytes)?;
+        self.store.check_room(0)?;
+        let digest = digest_of(picture);
+        let _writing = self.writing();
+        self.write(&digest, picture)?;
+        self.change(|c| Ok(c.set_cover(track_id, Some(&digest))?))
+    }
+
+    /// Writes pictures of an older Auris: one stored since then wins.
+    fn import(&self, pictures: &[(String, Vec<u8>)]) -> auris_store::Result<()> {
+        let _writing = self.writing();
+        let mut new = Vec::new();
+        for (track_id, picture) in pictures {
+            if self.store.view()?.cover(track_id)?.is_none() {
+                let digest = digest_of(picture);
+                let written = self.write(&digest, picture);
+                written.map_err(|e| StoreError::Io(e.to_string()))?;
+                new.push((track_id, digest));
+            }
         }
-        if self.digest(track_id).map_err(se)?.as_deref() != Some(&digest[..]) {
-            self.refs()?.insert(track_id, &digest[..]).map_err(se)?;
+        let mut change = self.store.change()?;
+        for (track_id, digest) in new {
+            change.set_cover(track_id, Some(&digest))?;
         }
-        Ok(())
+        change.commit()
     }
 
-    /// Drops the picture of a track; `settle` removes the file once unused.
-    pub(crate) fn forget(&self, track_id: &str) -> Result<()> {
-        if let Some(refs) = self.refs.get() {
-            refs.remove(track_id).map_err(se)?;
-        }
-        self.inline.remove(track_id).map_err(se)?;
-        Ok(())
-    }
-
-    /// End of a batch of changes: index on disk, then pictures without a track
-    /// removed. In that order, a kill leaves a file too many, never one less.
-    pub(crate) fn settle(&self) -> Result<()> {
-        self.flush(FLUSH_LIMIT)?;
-        self.sweep()
-    }
-
-    /// Puts the whole index on disk.
-    pub(crate) fn flush(&self, limit: Duration) -> Result<()> {
-        flush(&self.db, self.db.blobs(), limit)
-    }
-
-    fn sweep(&self) -> Result<()> {
-        let _writing = self.writing.lock_or_recover();
-        let used = self
-            .refs
-            .get()
-            .into_iter()
-            .flat_map(|refs| refs.iter().values())
-            .map(|digest| digest.map(|d| to_hex(&d)))
-            .collect::<sled::Result<HashSet<String>>>()
-            .map_err(se)?;
+    /// Removes the pictures without a track. After the change that drops them: a
+    /// kill leaves a file too many, never one less.
+    pub(crate) fn sweep(&self) -> Result<()> {
+        let _writing = self.writing();
+        let used: HashSet<String> = {
+            let view = self.store.long_view()?;
+            let used = view.covers()?.iter().map(|d| to_hex(d)).collect();
+            if view.damaged() > 0 {
+                tracing::warn!("library: no picture removed, the names of some are damaged");
+                return Ok(());
+            }
+            used
+        };
         for entry in std::fs::read_dir(&self.dir)? {
             let entry = entry?;
             let unused = !entry
@@ -246,52 +208,39 @@ impl CoverStore {
     }
 }
 
+pub(crate) fn digest_of(picture: &[u8]) -> Digest {
+    Sha256::digest(picture).into()
+}
+
+/// Moves the pictures of an older Auris to files in the background, if the store
+/// has some. Stops when the library is dropped.
+pub(crate) fn move_old(covers: &Arc<CoverStore>) {
+    if !covers.store.old_pictures().is_some_and(|old| old.waiting()) {
+        return;
+    }
+    let covers = Arc::downgrade(covers);
+    std::thread::spawn(move || {
+        let some = |covers: &CoverStore| match covers.store.old_pictures() {
+            Some(old) => old.move_some(&mut |pictures| covers.import(pictures)),
+            None => Ok(false),
+        };
+        // runs at each start: a panic that stopped Auris would come back (#1129)
+        let moved = contain(|| {
+            while let Some(covers) = covers.upgrade() {
+                // the store logs its errors
+                if !some(&covers).unwrap_or(false) {
+                    break;
+                }
+            }
+        });
+        if let Err(e) = moved {
+            tracing::warn!("library: moving the covers stopped, next try at the next start: {e}");
+        }
+    });
+}
+
 /// The next scan writes it again.
 fn remove_damaged(path: &Path) {
     tracing::warn!("damaged cover {}: removed", path.display());
     let _ = std::fs::remove_file(path);
-}
-
-/// Puts the whole index of a tree on disk. `flush` of sled alone does not
-/// survive a power cut on Linux: sled 0.34 only calls `sync_file_range` there.
-/// It also never returns once a full disk has stopped sled's own thread, hence
-/// the limit.
-pub(crate) fn flush(tree: &sled::Tree, blobs: &Arc<Blobs>, limit: Duration) -> Result<()> {
-    let (tree, blobs) = (tree.clone(), blobs.clone());
-    within(limit, move || {
-        tree.flush().map_err(se)?;
-        blobs.sync().map(|_| ())
-    })
-}
-
-/// Runs `f` in a thread, left behind if it takes longer than `limit`.
-pub(crate) fn within(
-    limit: Duration,
-    f: impl FnOnce() -> Result<()> + Send + 'static,
-) -> Result<()> {
-    let (done, result) = mpsc::channel();
-    std::thread::spawn(move || done.send(contain(f).unwrap_or_else(Err)));
-    result.recv_timeout(limit).unwrap_or_else(|_| {
-        Err(AurisError::other(format!(
-            "the disk did not answer in {} s, is it full?",
-            limit.as_secs()
-        )))
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_flush_that_never_ends_is_an_error_935() {
-        let (_never, wait) = mpsc::channel::<()>();
-        let stuck = move || {
-            let _ = wait.recv();
-            Ok(())
-        };
-        assert!(within(Duration::from_millis(50), stuck).is_err());
-        assert!(within(FLUSH_LIMIT, || Ok(())).is_ok());
-        assert!(within(FLUSH_LIMIT, || Err(AurisError::other("x"))).is_err());
-    }
 }

@@ -35,17 +35,28 @@ impl Library {
         &self,
         read: impl FnOnce(&dyn View) -> auris_store::Result<T>,
     ) -> T {
-        let found = self.store.view().and_then(|view| read(&*view));
-        found.unwrap_or_else(|e| {
-            tracing::warn!("library: not read: {e}");
-            T::default()
-        })
+        found(self.store.view().and_then(|view| read(&*view)))
+    }
+
+    /// `read` for a whole list: the other readers do not wait for it.
+    pub(crate) fn read_list<T: Default>(
+        &self,
+        read: impl FnOnce(&dyn View) -> auris_store::Result<T>,
+    ) -> T {
+        found(self.store.long_view().and_then(|view| read(&*view)))
     }
 
     /// `change`, for the errors of the library.
     pub(crate) fn change<T>(&self, work: impl FnOnce(&mut dyn Change) -> Result<T>) -> Result<T> {
         self.covers.change(work)
     }
+}
+
+fn found<T: Default>(read: auris_store::Result<T>) -> T {
+    read.unwrap_or_else(|e| {
+        tracing::warn!("library: not read: {e}");
+        T::default()
+    })
 }
 
 /// Runs what waits for the disk, or for another change. The other tasks of the

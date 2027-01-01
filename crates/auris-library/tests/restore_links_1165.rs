@@ -100,13 +100,35 @@ fn not_found(done: &Restored) -> usize {
     done.entries.values().map(|e| e.not_found).sum()
 }
 
-/// A radio gets a new record each time it is played.
+/// A backup where the addresses lose what follows `?`.
+fn same_address(files: Files) -> Files {
+    use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+    use std::io::{Read, Write};
+    let cut = |(name, data): (String, Vec<u8>)| {
+        if name != "data/records.json.gz" {
+            return (name, data);
+        }
+        let mut text = String::new();
+        GzDecoder::new(&data[..]).read_to_string(&mut text).unwrap();
+        for day in DAYS {
+            text = text.replace(&format!("?{day}"), "");
+        }
+        let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
+        gz.write_all(text.as_bytes()).unwrap();
+        (name, gz.finish().unwrap())
+    };
+    files.into_iter().map(cut).collect()
+}
+
+const DAYS: [&str; 3] = ["Monday", "Friday", "Sunday"];
+
+/// Before #1166 a radio got a new record each time it was played.
 #[test]
 fn records_that_share_an_address_become_one() {
     for uri in [RADIO, "src://music/1.mp3"] {
         let a = Install::new(&["music"]);
-        for day in ["Monday", "Friday", "Sunday"] {
-            let mut t = Track::new(uri.into(), "http".into());
+        for day in DAYS {
+            let mut t = Track::new(format!("{uri}?{day}"), "http".into());
             t.title = "Song".into();
             t.finalize_keys();
             a.lib.upsert_track(&t).unwrap();
@@ -114,7 +136,7 @@ fn records_that_share_an_address_become_one() {
             a.lib.toggle_favorite(FavKind::Track, &t.id).unwrap();
         }
         let b = Install::new(&["music"]);
-        let done = b.restore(&a.backup());
+        let done = b.restore(&same_address(a.backup()));
         let songs = || -> Vec<usize> {
             let ids = b.lib.playlists().into_iter().map(|p| p.id);
             ids.map(|id| b.lib.playlist(&id).unwrap().1.len()).collect()
