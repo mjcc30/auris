@@ -8,7 +8,7 @@ import { t } from "../i18n";
 import { playingProps } from "../nowPlaying";
 import { playFromIndex } from "../queue";
 import { isSpotifyTrackUri } from "../spotifyLink";
-import { titleCellClass } from "../text";
+import { cl, titleCellClass } from "../text";
 import type { View } from "./types";
 import type { Say } from "../components/Toast";
 
@@ -34,7 +34,7 @@ export const Queue = memo(function Queue({ state, act, say, playAll, autoMix, on
     setSaving(true);
     try {
       await api.addPlaylist(name.trim());
-      say(`Liste « ${name.trim()} » enregistrée (${queue.length} titres)`);
+      say(t("Liste « {name} » enregistrée ({count})", { name: name.trim(), count: cl(queue.length, "titre", "titres") }));
     } catch (e) { say(e instanceof Error ? e.message : String(e), "error"); }
     finally { setSaving(false); }
   };
