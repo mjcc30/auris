@@ -1,10 +1,16 @@
 //! YouTube listings (#87): search and browse targets of yt-dlp, and the
 //! `--print` lines it gives back for them.
 
+use std::time::Duration;
+
 use auris_core::{AurisError, BrowseEntry, EntryMeta, Result};
 
-use super::run_ytdlp;
+use super::{TRACK_LIMIT, run_ytdlp};
 use crate::make_uri;
+
+/// Longest listing of a playlist or a channel (#1170): 23 s for 1,830 videos on
+/// a PC, much more on a small machine. No track to play waits for it.
+const LIST_LIMIT: Duration = Duration::from_secs(600);
 
 /// Default root-browse target on the web: a `ytsearch:` query, because
 /// YouTube's `/feed/trending` page is dead for yt-dlp (redirects to the
@@ -125,18 +131,19 @@ pub(crate) fn search_sync(src_id: &str, query: &str, music_only: bool) -> Result
     if q.is_empty() {
         return Ok(vec![]);
     }
-    list_target(src_id, &search_target(q, music_only))
+    list_target(src_id, &search_target(q, music_only), TRACK_LIMIT)
 }
 
 /// Flat-playlist listing of any yt-dlp target (URL, `ytsearchN:<q>`…).
-fn list_target(src_id: &str, target: &str) -> Result<Vec<BrowseEntry>> {
-    let out = run_ytdlp(&[
+fn list_target(src_id: &str, target: &str, limit: Duration) -> Result<Vec<BrowseEntry>> {
+    let args = [
         "--no-warnings",
         "--flat-playlist",
         "--print",
         PRINT_FMT,
         target,
-    ])?;
+    ];
+    let out = run_ytdlp(&args, limit)?;
     Ok(entries_from_ytdlp(src_id, &out))
 }
 
@@ -160,7 +167,7 @@ pub(super) fn list_sync(
     // Root = configurable target (AURIS_YT_ROOT), ytsearch fallback — #247
     if rel.is_empty() {
         let target = root_target(music_only);
-        return list_target(src_id, &target).map_err(|e| {
+        return list_target(src_id, &target, LIST_LIMIT).map_err(|e| {
             AurisError::other(format!(
                 "youtube racine: yt-dlp a échoué sur {target:?} ({e}) — \
                  définissez AURIS_YT_ROOT (URL chaîne/playlist ou ytsearch:N:<q>)"
@@ -168,7 +175,7 @@ pub(super) fn list_sync(
         });
     }
     if let Some(target) = listing_target(rel, music_only) {
-        return list_target(src_id, &target);
+        return list_target(src_id, &target, LIST_LIMIT);
     }
     Err(AurisError::other(format!(
         "chemin youtube inconnu: {rel_path}"
