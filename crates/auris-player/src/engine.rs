@@ -176,6 +176,9 @@ struct Engine {
     pending_skip: Option<std::time::Instant>,
     /// Background preparation of the next track's URI (#832).
     prepare_next: Option<prepare::PrepareHandle>,
+    /// That of the track being opened, still running when it was opened, with
+    /// its URI: cancelled once another track starts (#1170).
+    prepare_opening: Option<(String, prepare::PrepareHandle)>,
     /// URI of the next track already prepared (or being prepared) for the
     /// current track: `maybe_prepare_next` does not recompute the next
     /// index every tick (#832).

@@ -20,8 +20,17 @@ permissions: {}
 
 jobs:
   pull-request:
-    uses: githubnext/projections/.github/workflows/pull-request.yml@c0d19fff983fc14f23d59643c0fb99c5ca608dd9 # v0
+    uses: githubnext/projections/.github/workflows/pull-request.yml@d35c5d66c0f418ff8912be4b4f6ef71fb8ca99cc # v0
     permissions:
       actions: read # compare: the runs and their artifacts
+      contents: read # compare: the merge commits
+      pull-requests: write # comment
+  # Images are a separate workflow since projections 0.10; pr-labels.yml reads the branch it writes.
+  images:
+    needs: pull-request
+    if: ${{ !cancelled() }}
+    uses: githubnext/projections/.github/workflows/pull-request-images.yml@d35c5d66c0f418ff8912be4b4f6ef71fb8ca99cc # v0
+    permissions:
+      actions: read # the comparisons of this run
       contents: write # publish: the images, on projections-snapshots
       pull-requests: write # comment

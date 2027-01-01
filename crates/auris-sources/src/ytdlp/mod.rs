@@ -10,6 +10,8 @@
 //! This lives in `auris-sources`, not `auris-web`, so the YouTube source can
 //! reuse it (#832: auto-install at the first YouTube need).
 
+pub(crate) mod run;
+
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -69,12 +71,13 @@ pub fn resolve(data_dir: &Path) -> (PathBuf, &'static str) {
     (PathBuf::from(bin_name(std::env::consts::OS)), "path")
 }
 
-/// Runs `<binary> --version`; `None` if the binary is missing or fails.
+/// Longest `--version`: 1.6 s on a PC, the program unpacks itself first.
+const VERSION_LIMIT: Duration = Duration::from_secs(60);
+
+/// Runs `<binary> --version`; `None` if the binary is missing, fails or hangs.
 pub fn probe_version(path: &Path) -> Option<String> {
-    let out = std::process::Command::new(path)
-        .arg("--version")
-        .output()
-        .ok()?;
+    let mut command = std::process::Command::new(path);
+    let out = run::output_within(command.arg("--version"), VERSION_LIMIT).ok()?;
     if !out.status.success() {
         return None;
     }

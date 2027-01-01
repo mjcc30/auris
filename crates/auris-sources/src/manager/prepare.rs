@@ -69,7 +69,7 @@ impl SourcesManager {
     /// Playable copy of a Spotify track, one search at a time: the
     /// preparation of the next track and its playback never run two
     /// searches (two yt-dlp calls) for the same track.
-    pub(super) async fn spotify_target(&self, uri: &str) -> Result<String> {
+    pub(crate) async fn spotify_target(&self, uri: &str) -> Result<String> {
         let _one_at_a_time = self.spotify_resolving.lock().await;
         crate::spotify_match::playable_uri(self, uri).await
     }
@@ -276,7 +276,8 @@ mod tests {
     }
 
     /// A YouTube source whose yt-dlp takes a second and notes when it starts
-    /// and ends. `AURIS_YTDLP` is held for the whole test.
+    /// and ends. It gives a link that leads nowhere, and two search results.
+    /// `AURIS_YTDLP` is held for the whole test.
     struct SlowSearch {
         mgr: SourcesManager,
         id: String,
@@ -294,11 +295,13 @@ mod tests {
             let body = if cfg!(windows) {
                 format!(
                     "@echo off\r\necho start>> \"{runs}\"\r\nping -n 2 127.0.0.1 > nul\r\n\
-                     echo end>> \"{runs}\"\r\necho a^|Artist - First\r\necho b^|Artist - Second\r\n"
+                     echo end>> \"{runs}\"\r\necho 140^|m4a^|http://\r\n\
+                     echo a^|Artist - First\r\necho b^|Artist - Second\r\n"
                 )
             } else {
                 format!(
                     "#!/bin/sh\necho start >> \"{runs}\"\nsleep 1\necho end >> \"{runs}\"\n\
+                     echo '140|m4a|http://'\n\
                      echo 'a|Artist - First'\necho 'b|Artist - Second'\n"
                 )
             };
@@ -390,6 +393,24 @@ mod tests {
         let copy = slow.runtime.block_on(slow.copy_of("First"));
         assert_eq!(slow.runs(), "start end");
         assert_eq!(copy.unwrap(), slow.video("a"));
+    }
+
+    /// Opened twice at once (its preload, then Next): the second one waits for
+    /// the link of the first one (#832), without the lock of the searches.
+    #[test]
+    fn a_spotify_track_opened_twice_reads_its_link_once_1170() {
+        let slow = SlowSearch::start();
+        let key = "spotify:track:0123456789abcdefghijkl";
+        let copy = slow.video("dQw4w9WgXcQ");
+        let mut known = slow.mgr.spotify_cache.lock().unwrap();
+        known.insert(key.into(), copy);
+        drop(known);
+        let (first, second) = slow
+            .runtime
+            .block_on(async { tokio::join!(slow.mgr.open_uri(key), slow.mgr.open_uri(key)) });
+        // the link leads nowhere: it was read, then refused
+        assert!(first.is_err() && second.is_err());
+        assert_eq!(slow.runs(), "start end");
     }
 
     #[test]

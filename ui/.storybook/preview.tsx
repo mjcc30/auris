@@ -3,6 +3,7 @@ import type { Preview } from "@storybook/react";
 import "../src/styles.css";
 
 const preview: Preview = {
+  initialGlobals: { viewport: { value: "desktop" } },
   parameters: {
     controls: { expanded: true },
     backgrounds: {
@@ -13,7 +14,6 @@ const preview: Preview = {
       ],
     },
     viewport: {
-      defaultViewport: "desktop",
       viewports: {
         desktop: { name: "Desktop 1440", styles: { width: "1440px", height: "900px" } },
         tablet: { name: "Tablette 834", styles: { width: "834px", height: "1112px" } },

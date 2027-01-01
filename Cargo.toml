@@ -30,7 +30,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1"
 thiserror = "2"
-dirs = "6"
+dirs = "7"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 rust-embed = "8"
@@ -42,7 +42,7 @@ symphonia = { version = "0.6", default-features = false, features = [
 # WavPack (.wv) : demuxer + decodeur purs Rust compatibles symphonia-core 0.6
 symphonia-codec-wavpack = "0.1.1"
 cpal = "0.18"
-ringbuf = "0.5"
+ringbuf = "0.6"
 
 # stockage / sources
 sled = "0.34"
@@ -51,7 +51,7 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled", 
 crc32fast = "1.5"
 fs2 = "0.4"
 walkdir = "2"
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 smb2 = "0.43"
 reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
 rss = "2"
