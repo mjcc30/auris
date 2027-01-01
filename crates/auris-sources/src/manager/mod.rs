@@ -45,7 +45,7 @@ pub struct SourcesManager {
     /// `spotify:track:<id>` -> playable URI found on the sources (#582).
     pub(crate) spotify_cache: std::sync::Mutex<HashMap<String, String>>,
     /// Held while a Spotify track is searched on the sources (#832).
-    spotify_resolving: tokio::sync::Mutex<()>,
+    pub(crate) spotify_resolving: tokio::sync::Mutex<()>,
     /// Copies chosen by the user, kept by the library (#832). A weak
     /// reference: the library owns the store, so dropping it releases the
     /// sled lock and the data dir can be reopened.

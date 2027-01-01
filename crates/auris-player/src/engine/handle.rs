@@ -175,6 +175,7 @@ impl PlayerEngine {
             opened: false,
             pending_skip: None,
             prepare_next: None,
+            prepare_opening: None,
             prepare_done_uri: None,
             gapless,
             loudness_lookup: loudness_lookup.clone(),

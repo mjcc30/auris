@@ -157,7 +157,8 @@ pub(crate) async fn open(
     prefetch: bool,
 ) -> Result<Box<dyn SeekRead>> {
     let key = track_key(uri)?;
-    let mut target = playable_uri(manager, uri).await?;
+    // the searches only are one at a time: a copy on Deezer has its own (#1170)
+    let mut target = manager.spotify_target(uri).await?;
     let mut opened = manager.open_uri_with_priority(&target, prefetch).await;
     let chosen = overrides(manager).and_then(|o| o.get(&key));
     if let Err(e) = &opened
@@ -166,7 +167,10 @@ pub(crate) async fn open(
     {
         let shown = public_link(&target);
         tracing::warn!("spotify: chosen copy {shown} not opened ({e}), another one is searched");
-        target = found_copy(manager, &key, spotify_track_info(&key)).await?;
+        target = {
+            let _one_at_a_time = manager.spotify_resolving.lock().await;
+            found_copy(manager, &key, spotify_track_info(&key)).await?
+        };
         opened = manager.open_uri_with_priority(&target, prefetch).await;
     }
     opened.map_err(|e| {
