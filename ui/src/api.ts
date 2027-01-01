@@ -1,6 +1,6 @@
 // Client API Auris + types miroirs du backend Rust.
 
-import { command, del, errMsg, http, patchReq, post, postText, put, req } from "./apiHttp";
+import { command, del, errMsg, http, patchReq, post, postText, put, req, restartAsked } from "./apiHttp";
 import { isDemo } from "./demo";
 import type { AudioFormat, BrowseEntry, HistoryTrack, LiveClients, PlayerState, ServerState, Track } from "./apiPlayer";
 import { moreTitles, titles, tracksPage } from "./apiTitles";
@@ -1414,7 +1414,7 @@ export const api = {
   updateSetChannel: (channel: string) =>
     req<{ ok: boolean; channel: string }>("/api/system/update/channel", post({ channel })),
   /** #309 : redémarre le service Auris après une install. */
-  updateRestart: () => req<{ ok: boolean; message: string }>("/api/system/update/restart", post({})),
+  updateRestart: () => restartAsked(req<{ ok: boolean; message: string }>("/api/system/update/restart", post({}))),
   ytdlpStatus: () => req<YtdlpStatus>("/api/ytdlp/status"),
   ytdlpInstall: () => req<YtdlpInstallResult>("/api/ytdlp/install", post({})),
   settings: () => req<Settings>("/api/settings").then(followLanguage),
@@ -1533,7 +1533,7 @@ export const api = {
   discordTest: () => req<{ ok: boolean; detail: string | null }>("/api/discord/test", post({})),
   listenStats: query((period: "7d" | "30d" | "365d" | "all", limit: number) => `listens?${period}&${limit}`, 15000,
     (period, limit) => req<ListenStats>(`/api/listens/stats?period=${period}&limit=${limit}`)),
-  reboot: () => req<unknown>("/api/system/reboot", post({})),
+  reboot: () => restartAsked(req<unknown>("/api/system/reboot", post({}))),
   shutdown: () => req<unknown>("/api/system/shutdown", post({})),
   ripStatus: () => req<RipStatus>("/api/ripcd/status"),
   ripInfo: (device?: string | null) => req<RipStatus>("/api/ripcd/info", post({ device: device ?? null })),

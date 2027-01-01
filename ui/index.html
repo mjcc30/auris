@@ -8,6 +8,29 @@
     <link rel="mask-icon" href="/mask-icon.svg" color="#D4AF37" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#121212" />
+    <script>
+      // #1136: put back the appearance kept by applyAppearance.ts, before the first
+      // picture. Read from the storage and only ever set as style.
+      var aurisKept;
+      try {
+        var aurisRaw = localStorage.getItem("auris:appearance");
+        if (aurisRaw && aurisRaw.length <= 400000) aurisKept = JSON.parse(aurisRaw);
+        var aurisLook = aurisKept[matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"];
+        var aurisRoot = document.documentElement;
+        aurisRoot.dataset.theme = aurisLook.theme;
+        aurisRoot.dataset.scheme = aurisLook.scheme;
+        aurisRoot.style.cssText = aurisLook.style;
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", aurisLook.color);
+        if (aurisKept.css) {
+          var aurisSheet = document.createElement("style");
+          aurisSheet.id = "auris-kept-theme";
+          aurisSheet.dataset.pack = aurisKept.pack;
+          aurisSheet.textContent = aurisKept.css;
+          // after <head>, so that it wins over the sheets of the app linked there
+          aurisRoot.appendChild(aurisSheet);
+        }
+      } catch (e) {}
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -27,6 +50,9 @@
     <meta name="twitter:image" content="/icon-512.png" />
   </head>
   <body>
+    <script>
+      try { document.body.style.cssText = aurisKept.body; } catch (e) {}
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

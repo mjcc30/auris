@@ -12,6 +12,14 @@ import { musicAppsScenario } from "./screenshots-music-apps.mjs";
 // sur la branche de la PR (après) — la différence entre les deux captures
 // montre que l'issue est résolue. Ajouter un entry par nouvelle issue visuelle.
 export const buildScenarios = ({ BASE, OUT, post, openHome }) => ({
+  // #1136: a reload with a chosen theme, as it looks before the settings answer.
+  1136: async (page) => {
+    await page.request.put(`${BASE}/api/settings`, { data: { appearance: { theme: "aurora", accent: "#D4AF37" } } });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.route("**/api/settings", () => {}); // held back for the shot
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.locator(".app .content").waitFor();
+  },
   // #1087: one "Music apps" section instead of "Share" and "Network".
   1087: musicAppsScenario({ BASE, OUT, post }),
   // #314 (PR #325) — éditer une source SMB re-sonde : la pastille HS doit repasser verte.

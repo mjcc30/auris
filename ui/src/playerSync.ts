@@ -30,6 +30,9 @@ export class PlayerSync {
   private lastRead = 0;
   private lastEvent = 0;
 
+  /** True while the server is away: an answer then is the copy of the service worker, maybe old (#1131). */
+  away: () => boolean = () => false;
+
   constructor(private onChange: (s: PlayerState | null) => void, private now: () => number = Date.now) {}
 
   /** Number of the queue held, 0 for none: what a request says to get only another one. */
@@ -60,7 +63,7 @@ export class PlayerSync {
   startRead(): (s: ServerState) => void {
     const started = ++this.tick;
     return (s) => {
-      if (started < this.lastRead) return;
+      if (this.away() || started < this.lastRead) return;
       this.lastRead = started;
       this.pending = this.pending.filter((p) => p.answered === null || p.answered > started);
       // The server pushes every change: an event received meanwhile is at least as new.

@@ -1,6 +1,7 @@
 import { Icon } from "../Icon";
 import { NO_ARCHIVE_FILTERS, archiveFiltersActive, archiveParams, type ArchiveFilters } from "../archiveFilters";
 import { api, type BrowseEntry, type SearchResults, type Source, type Track } from "../api";
+import { rememberName } from "../browseNames";
 import { ArchiveFiltersModal } from "../components/ArchiveFiltersModal";
 import { EmptyState } from "../components/EmptyState";
 import { FavHeart } from "../components/FavHeart";
@@ -55,7 +56,8 @@ export function SearchView({ sources, q0, nonce, current, playAll, playUri, act,
   useEffect(() => {
     if (restored) document.querySelector(".content")?.scrollTo(0, restored.scrollTop);
   }, [restored]);
-  const openItem = (uri: string) => {
+  const openItem = (uri: string, name: string) => {
+    rememberName(uri, name); // #1135: the address of an album only has its id
     saveSearch({ q, src, cat, sort, fmt, ia, results, expanded, scrollTop: document.querySelector(".content")?.scrollTop ?? 0 });
     openSource(uri);
   };
@@ -154,7 +156,7 @@ export function SearchView({ sources, q0, nonce, current, playAll, playUri, act,
     // #833 : artiste/album/durée depuis les meta de la source quand présents.
     const row = sourceRowLabel(e);
     return (
-      <tr key={e.uri} {...playingProps(playing, "link")} onClick={() => e.is_audio ? playUri(e.uri, e.name) : openItem(e.uri)}>
+      <tr key={e.uri} {...playingProps(playing, "link")} onClick={() => e.is_audio ? playUri(e.uri, e.name) : openItem(e.uri, e.name)}>
         <td>
           {badge && <span className="src-badge" role="img" title={label} aria-label={label}><Icon name={badge.icon} size={14} /></span>}
           <Icon name={e.is_dir ? "folder" : "note"} size={16} /> {row.title}
@@ -208,7 +210,7 @@ export function SearchView({ sources, q0, nonce, current, playAll, playUri, act,
               </button>
             )}
             {spotify.probe_uri && (
-              <button className="btn ghost sm" onClick={() => spotify.probe_uri && openItem(spotify.probe_uri)}>
+              <button className="btn ghost sm" onClick={() => spotify.probe_uri && openItem(spotify.probe_uri, spotify.name)}>
                 <Icon name="spotify" size={14} /> {t("Écouter les extraits 30 s")}
               </button>
             )}

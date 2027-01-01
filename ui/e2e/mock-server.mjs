@@ -152,6 +152,9 @@ let ytdlp = ytdlpInit();
 let tsInstalled = false;
 let mockChannel = "stable"; // #309
 let mockUpdate = null; // #309 : payload GET /api/system/update forcé par un test
+const MOCK_GIT = "v0.8.0-12-g970d363";
+let mockGit = MOCK_GIT; // #1131: POST /api/__test/build
+let cutUntil = 0; // #1131: POST /api/__test/cut
 function flowStatus() {
   const entries = Object.entries(skips).sort((a, b) => b[1] - a[1]);
   return {
@@ -341,10 +344,10 @@ const GET_ROUTES = {
   "/api/sources/health": () => mockHealth,
   "/api/flow": () => flowStatus(),
   "/api/audio/devices": [],
-  "/api/system/info": {
-    name: "auris-mock", version: "0.9.0", git: "v0.8.0-12-g970d363", build_time: "2026-11-30 21:00 UTC", os: "linux", arch: "x86_64",
+  "/api/system/info": () => ({
+    name: "auris-mock", version: "0.9.0", git: mockGit, build_time: "2026-11-30 21:00 UTC", os: "linux", arch: "x86_64",
     uptime_secs: 42, track_count: tracks.length, source_count: 0, audio_device: "default",
-  },
+  }),
   "/api/system/update": () => mockUpdate ?? { current_version: "0.9.0", latest_version: "0.9.0", update_available: false, release_url: "https://github.com/mjcc30/auris/releases/latest", checked_at: 0, channel: mockChannel },
   "/api/ytdlp/status": () => ytdlp,
   "/api/settings": () => maskSettingsOut(settings),
@@ -438,7 +441,7 @@ async function handleApi(req, res, url) {
   // #872 : idem pour la sonde Spotify (src://mock-sp/…)
   if (req.method === "GET" && path === "/api/browse/cover") {
     const coverUri = url.searchParams.get("uri") ?? "";
-    if (coverUri.startsWith("src://mock-qobuz/") || coverUri.startsWith("src://mock-sp/")) {
+    if (coverUri.startsWith("src://mock-qobuz/") || coverUri.startsWith("src://mock-sp/") || /^src:\/\/mock-deezer\/track\/(?!3$)\d+$/.test(coverUri)) { // #1138: track 3 has no picture
       res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=3600" });
       return res.end(PNG_1PX);
     }
@@ -995,8 +998,16 @@ async function handleApi(req, res, url) {
     remoteState = "ready";
     return send(200, { ok: true, output: "" });
   }
+  // #1131: { ms } without a server: sockets dropped, then no upgrade and no answer. 0 ends it.
+  if (req.method === "POST" && path === "/api/__test/cut") {
+    cutUntil = Date.now() + JSON.parse(body || "{}").ms;
+    if (cutUntil > Date.now()) for (const client of wss.clients) client.terminate();
+    return send(200, { ok: true });
+  }
+  // #1131: another build of the server, as after an update
+  if (req.method === "POST" && path === "/api/__test/build") { mockGit = JSON.parse(body || "{}").git ?? MOCK_GIT; return send(200, { ok: true }); }
   if (req.method === "GET" && path === "/api/__test/raw-settings") return send(200, settings);
-  if (req.method === "POST" && path === "/api/__test/reset") { settings.appearance = structuredClone(DEFAULT_APPEARANCE); settings.system.access_token = null; settings.system.behind_tls_proxy = false; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; settings.network = { ...NETWORK_DEFAULT }; mpdError = null; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); tsInstalled = false; mockChannel = "stable"; mockUpdate = null; mockSources = []; mockLibrary = null; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; remoteState = REMOTE_DEFAULT; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
+  if (req.method === "POST" && path === "/api/__test/reset") { settings.appearance = structuredClone(DEFAULT_APPEARANCE); settings.system.access_token = null; settings.system.behind_tls_proxy = false; settings.lastfm = {}; settings.listenbrainz = {}; settings.spotify = {}; settings.network = { ...NETWORK_DEFAULT }; mpdError = null; state = initialState(); rec = { recording: false, url: null, started_at: null, elapsed_secs: 0, current_title: null, bytes_written: 0, files: [], output_dir: null, error: null }; recFiles = recFilesInit(); resetBrowseMock(); flow = { active: false, started_at: null, generated_at: null, count: 0, seed: null }; skips = {}; ytdlp = ytdlpInit(); tsInstalled = false; mockChannel = "stable"; mockUpdate = null; mockGit = MOCK_GIT; cutUntil = 0; mockSources = []; mockLibrary = null; lastSourceWrite = null; mockHealth = []; mockScan = scanIdle(); mockScanPolls = 0; mockOauth = new Set(); mockOauthExpired = new Set(); mockPins = { albums: [], playlists: [], radios: [] }; mockPlaylists = []; installedPlugins = []; installedThemes = []; mockShares = []; remoteState = REMOTE_DEFAULT; btState = BT_IDLE; castState = CAST_IDLE; mockTarget = null; mrState = { self_id: "mock-self", self_name: "Auris Mock", peers: [], groups: [], clocks: [] }; broadcast(); return send(200, state); }
   // #1059: { artists: 805, albums: 1289 } fills the library with that many entries
   if (req.method === "POST" && path === "/api/__test/mock-library") { mockLibrary = bigLibrary(data); return send(200, { ok: true }); }
   if (req.method === "POST" && path === "/api/__test/set-update") {
@@ -1309,6 +1320,7 @@ async function serveStatic(res, url) {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host ?? "localhost"}`);
   try {
+    if (Date.now() < cutUntil && !url.pathname.startsWith("/api/__test/")) return req.socket.destroy(); // #1131
     if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
     return await serveStatic(res, url);
   } catch (e) {
@@ -1317,7 +1329,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-const wss = new WebSocketServer({ server, path: "/ws" });
+const wss = new WebSocketServer({ server, path: "/ws", verifyClient: () => Date.now() >= cutUntil });
 // #1023: a client that says which queue it holds gets the queue only when it is another one.
 let queueRev = 1;
 let queueSeen = "";
