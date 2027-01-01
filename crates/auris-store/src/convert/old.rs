@@ -82,7 +82,8 @@ fn copy_open(mut from: &File, to: &Path) -> std::io::Result<()> {
     std::io::copy(&mut from.by_ref(), &mut File::create(to)?).map(drop)
 }
 
-/// Changes when an Auris opens the old library. `None` if it is no longer there.
+/// Changes when an Auris opens the old library, or when a copy of the data folder
+/// does not keep the dates. `None` if it is no longer there.
 pub(super) fn mark(dir: &Path) -> Result<Option<String>> {
     if !exists(dir) {
         return Ok(None);

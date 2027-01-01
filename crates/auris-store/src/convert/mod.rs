@@ -71,8 +71,8 @@ fn open_with(
     let now = old::mark(dir).unwrap_or_default();
     if now.is_some() && now != store.converted_from()? {
         tracing::warn!(
-            "library: an older Auris was used on this folder after the conversion to SQLite. What \
-             it changed, such as favorites or playlists, is not in this library"
+            "library: the old folder is not as the conversion to SQLite left it. If an older Auris \
+             was used since, what it changed, such as favorites or playlists, is not in this library"
         );
     }
     Ok(Box::new(store))
