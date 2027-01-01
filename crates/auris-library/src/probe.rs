@@ -173,11 +173,13 @@ impl Batch {
 /// has in the library.
 fn store_track(c: &mut dyn Change, mut t: Track) -> Result<String> {
     // idempotent: an already indexed URI reuses its id (no duplicate on re-scan)
-    match known(c.track_by_uri(&t.uri))? {
-        Some(old) => {
+    match known(c.track_id(&t.uri))? {
+        Some(id) => {
             // a rescan keeps the date the track entered the library (#926)
-            t.added_at = old.added_at;
-            t.id = old.id;
+            if let Some(old) = known(c.track(&id))? {
+                t.added_at = old.added_at;
+            }
+            t.id = id;
         }
         None => add_to_groups(c, &t)?,
     }

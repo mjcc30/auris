@@ -173,6 +173,10 @@ impl IndexRead for Access<'_> {
         self.by([TRACKS, BY_URI], uri)
     }
 
+    fn track_id(&self, uri: &str) -> Result<Option<String>> {
+        self.record(BY_URI, uri)
+    }
+
     fn track_count(&self) -> Result<usize> {
         self.count(TRACKS, "")
     }

@@ -1,5 +1,5 @@
 //! What every adapter must do, whatever its database: `suite`, then `kills`,
-//! `damages` and `full`, which need to know a little more. Each case has a folder
+//! `damages`, `damaged_track` and `full`, which need to know a little more. Each case has a folder
 //! of its own and opens it once.
 
 use std::path::{Path, PathBuf};
@@ -21,6 +21,7 @@ mod wait;
 
 pub(crate) use damage::damages;
 pub(crate) use full::full;
+pub(crate) use index::damaged_track;
 pub(crate) use kills::kills;
 pub(crate) use wait::wait;
 

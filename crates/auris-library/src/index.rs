@@ -25,8 +25,8 @@ impl Library {
         let new = self.change(|c| {
             let mut new = false;
             for t in tracks {
-                match known(c.track_by_uri(&t.uri))? {
-                    Some(old) => t.id = old.id,
+                match known(c.track_id(&t.uri))? {
+                    Some(id) => t.id = id,
                     None => new = true,
                 }
                 c.put_track(t)?;

@@ -109,6 +109,9 @@ fn settle(covers: &CoverStore, id: &str, format: Option<AudioFormat>) -> Result<
         if let Some(format) = format
             && let Some(mut t) = known(c.track(id))?
             && t.format != Some(format)
+            // an older Auris could store a file twice: `put_track` would remove the
+            // record its address leads to, and what the user has on it
+            && known(c.track_id(&t.uri))?.is_none_or(|named| named == id)
         {
             t.format = Some(format);
             c.put_track(&t)?;

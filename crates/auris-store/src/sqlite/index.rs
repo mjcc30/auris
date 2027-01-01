@@ -63,6 +63,10 @@ impl IndexRead for Access<'_> {
         self.find(&TRACKS, &[(1, uri)], |row| row.json(2))
     }
 
+    fn track_id(&self, uri: &str) -> Result<Option<String>> {
+        self.id_of(&TRACKS, uri)
+    }
+
     fn track_count(&self) -> Result<usize> {
         self.count(&TRACKS)
     }

@@ -270,6 +270,13 @@ fn a_damaged_record_is_told_then_written_again() {
     assert_eq!(v.track_by_uri(&t.uri).unwrap().unwrap().id, "t");
 }
 
+#[test]
+fn a_damaged_track_keeps_its_id() {
+    let folder = Folder::new();
+    let store = store(&folder);
+    contract::damaged_track(&store, |id| raw(&store, TRACKS, id, b"{"));
+}
+
 /// The trees, the keys and the values of Auris 0.9.1: it must open this folder
 /// again.
 #[test]

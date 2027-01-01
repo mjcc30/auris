@@ -91,6 +91,8 @@ fn records(v: &dyn View) -> BTreeMap<String, Result<Value>> {
         add(format!("track {n}"), v.track(&id).map(|t| json(&t)));
         let found = v.track_by_uri(&format!("src://music/{n:04}.flac"));
         add(format!("uri {n}"), found.map(|t| json(&t)));
+        let found = v.track_id(&format!("src://music/{n:04}.flac"));
+        add(format!("id of uri {n}"), found.map(|id| json(&id)));
         add(format!("cover {n}"), v.cover(&id).map(|d| json(&d)));
         add(format!("loudness {n}"), v.loudness(&id).map(|l| json(&l)));
         let chosen = v.match_choice(&format!("spotify:track:{n}"));

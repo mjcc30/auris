@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use super::{album, artist, same, track};
-use crate::Store;
+use crate::{Store, StoreError};
 
 pub(super) fn tracks(store: &dyn Store) {
     let one = track("1", "src://music/é/1.flac", "Björk", "Debut");
@@ -16,6 +16,8 @@ pub(super) fn tracks(store: &dyn Store) {
     let v = store.view().unwrap();
     same(&v.track("1").unwrap(), &Some(&one));
     same(&v.track_by_uri(&two.uri).unwrap(), &Some(&two));
+    assert_eq!(v.track_id(&two.uri).unwrap().as_deref(), Some("2"));
+    assert_eq!(v.track_id("src://music/3.flac").unwrap(), None);
     assert!(v.track("3").unwrap().is_none());
     assert!(v.track("").unwrap().is_none());
     assert!(v.track_by_uri("src://music/3.flac").unwrap().is_none());
@@ -49,6 +51,26 @@ pub(super) fn tracks(store: &dyn Store) {
     c.commit().unwrap();
     let v = store.view().unwrap();
     assert!(v.track_by_uri(&moved.uri).unwrap().is_none());
+    assert_eq!(v.track_count().unwrap(), 1);
+}
+
+/// `damage` spoils the record of the track it is given, and nothing else.
+pub(crate) fn damaged_track(store: &dyn Store, damage: impl FnOnce(&str)) {
+    let one = track("1", "src://music/1.flac", "Björk", "Debut");
+    let mut c = store.change().unwrap();
+    c.put_track(&one).unwrap();
+    c.commit().unwrap();
+    damage("1");
+
+    let mut c = store.change().unwrap();
+    assert!(matches!(c.track("1"), Err(StoreError::Damaged(_))));
+    let by_uri = c.track_by_uri(&one.uri);
+    assert!(matches!(by_uri, Err(StoreError::Damaged(_))));
+    assert_eq!(c.track_id(&one.uri).unwrap().as_deref(), Some("1"));
+    c.put_track(&one).unwrap();
+    c.commit().unwrap();
+    let v = store.view().unwrap();
+    same(&v.track_by_uri(&one.uri).unwrap(), &Some(&one));
     assert_eq!(v.track_count().unwrap(), 1);
 }
 

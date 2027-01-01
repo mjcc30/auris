@@ -79,8 +79,10 @@ pub(crate) fn link(
         if has_track(&t.id)? {
             continue;
         }
-        match known(view.track_by_uri(&t.uri))? {
-            Some(here) => drop(ids.insert(t.id.clone(), here.id)),
+        match known(view.track_id(&t.uri))? {
+            // its own record, damaged: that of the backup replaces it
+            Some(here) if here == t.id => {}
+            Some(here) => drop(ids.insert(t.id.clone(), here)),
             None if is_file(sources, t) => lost.push(t),
             None => {}
         }

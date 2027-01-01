@@ -69,6 +69,9 @@ pub trait Change: View + IndexWrite + UserWrite {
 pub trait IndexRead {
     fn track(&self, id: &str) -> Result<Option<Track>>;
     fn track_by_uri(&self, uri: &str) -> Result<Option<Track>>;
+    /// Id of the track of an address, also when its record is damaged: what the
+    /// user has names this id, so whoever writes the track again keeps it.
+    fn track_id(&self, uri: &str) -> Result<Option<String>>;
     fn track_count(&self) -> Result<usize>;
     /// In no particular order.
     fn each_track(&self, f: &mut dyn FnMut(Track)) -> Result<()>;
@@ -110,7 +113,8 @@ pub trait IndexRead {
 }
 
 pub trait IndexWrite {
-    /// By id. An address has one track: another one that had it is removed.
+    /// By id. An address has one track: another one that had it is removed, so ask
+    /// `track_id` first.
     fn put_track(&mut self, track: &Track) -> Result<()>;
     fn remove_track(&mut self, id: &str) -> Result<()>;
     /// By id. A key has one album: another one that had it is removed.

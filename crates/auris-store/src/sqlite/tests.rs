@@ -365,6 +365,16 @@ fn a_damaged_record_is_told_then_written_again() {
 }
 
 #[test]
+fn a_damaged_track_keeps_its_id() {
+    let folder = Folder::new();
+    let store = SqliteStore::open(&folder.0, SETTINGS).unwrap();
+    contract::damaged_track(&store, |id| {
+        let sql = "UPDATE tracks SET data=x'7B' WHERE id=?";
+        assert_eq!(store.writer.lock().unwrap().execute(sql, [id]), Ok(1));
+    });
+}
+
+#[test]
 fn a_nearly_full_disk_is_said_before_a_long_work() {
     let folder = Folder::new();
     assert_eq!(open_sqlite(&folder.0).unwrap().check_room(0), Ok(()));
