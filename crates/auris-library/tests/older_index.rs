@@ -6,15 +6,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use auris_core::{FavKind, Track};
-use auris_library::{DATA_DIRS, Library};
+use auris_library::Library;
 use auris_sources::SourcesManager;
 
 const TRACKS: usize = 24;
 const COVER_BYTES: usize = 150_000;
-const INDEX: &str = DATA_DIRS[0];
-const COPY: &str = DATA_DIRS[1];
-const OLD: &str = DATA_DIRS[2];
-const COVERS: &str = DATA_DIRS[3];
+const INDEX: &str = "library";
+const COPY: &str = "library-new";
+const OLD: &str = "library-old";
+const COVERS: &str = "library-covers";
 
 struct Folder(PathBuf);
 
@@ -22,6 +22,11 @@ impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// These tests write in the files of sled, between two starts.
+fn on_sqlite() -> bool {
+    std::env::var("AURIS_LIBRARY_STORE").is_ok_and(|store| store == "sqlite")
 }
 
 /// sled releases its files a moment after it is closed.
@@ -139,6 +144,9 @@ fn old_index() -> (Folder, Vec<String>) {
 
 #[test]
 fn an_old_index_is_migrated_whole_935() {
+    if on_sqlite() {
+        return;
+    }
     let (old, _) = old_index();
     old.assert_migrates();
     let files = std::fs::read_dir(old.dir(INDEX)).unwrap();
@@ -155,6 +163,9 @@ fn an_old_index_is_migrated_whole_935() {
 
 #[test]
 fn covers_that_cannot_be_moved_are_still_served_935() {
+    if on_sqlite() {
+        return;
+    }
     let (old, ids) = old_index();
     // a file where the copy goes: neither removed nor opened as a folder
     std::fs::write(old.dir(COPY), b"").unwrap();
@@ -170,6 +181,9 @@ fn covers_that_cannot_be_moved_are_still_served_935() {
 
 #[test]
 fn an_index_used_again_by_an_older_auris_is_migrated_again_935() {
+    if on_sqlite() {
+        return;
+    }
     let (old, ids) = old_index();
     old.assert_migrates();
     drop(old.library());
@@ -208,6 +222,9 @@ fn damaged_while_it_moves(how: impl Fn(&Path)) -> (Folder, Vec<String>) {
 
 #[test]
 fn a_lost_picture_does_not_stop_the_others_935() {
+    if on_sqlite() {
+        return;
+    }
     let (old, ids) = damaged_while_it_moves(|blob| std::fs::remove_file(blob).unwrap());
     let lib = old.library();
     old.wait_moved();
@@ -238,6 +255,9 @@ fn a_damaged_old_index_costs_covers_not_tracks_935() {
 /// Before #939 an album could be left without a key: its tracks find it again.
 #[test]
 fn an_album_without_a_key_is_found_again_or_removed_1166() {
+    if on_sqlite() {
+        return;
+    }
     let f = folder();
     let lib = f.library();
     let mut t = Track::new("src://s/1.mp3".into(), "s".into());
@@ -290,6 +310,9 @@ fn a_record_that_cannot_be_read_is_written_again_939() {
 /// An album whose tracks cannot all be read stays: they may be its own.
 #[test]
 fn damaged_tracks_remove_no_album_1166() {
+    if on_sqlite() {
+        return;
+    }
     let f = folder();
     let lib = f.library();
     for name in ["One", "Two"] {

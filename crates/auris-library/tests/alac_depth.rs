@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use auris_core::{AudioFormat, Codec, Source, Track};
-use auris_library::{DATA_DIRS, Library};
+use auris_library::Library;
 use auris_sources::{SourcesManager, make_uri};
 
 fn pcm(bits: u8, codec: Option<Codec>) -> AudioFormat {
@@ -30,7 +30,7 @@ fn track(source: &str, file: &str, format: AudioFormat) -> Track {
 
 /// The index as an older Auris left it.
 fn write_index(data: &Path, tracks: &[Track]) {
-    let db = sled::open(data.join(DATA_DIRS[0])).unwrap();
+    let db = sled::open(data.join("library")).unwrap();
     let (stored, by_uri) = (db.open_tree("tracks"), db.open_tree("by_uri"));
     let (stored, by_uri) = (stored.unwrap(), by_uri.unwrap());
     for t in tracks {

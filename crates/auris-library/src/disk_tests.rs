@@ -1,11 +1,12 @@
 //! A library on a disk whose free space the test gives.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 
 use auris_core::{AurisError, FavKind, PinKind, ShareKind, SmartRules, Source, Track};
 use auris_sources::SourcesManager;
+use auris_store::FreeBytes;
 
 use crate::{Library, groups};
 
@@ -24,6 +25,17 @@ struct Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+impl Library {
+    /// `free` replaces the reading of the free space of the disk.
+    fn open_on(
+        dir: &Path,
+        sources: Arc<SourcesManager>,
+        free: Option<FreeBytes>,
+    ) -> auris_core::Result<Self> {
+        Self::on(auris_store::open_sled(dir, free)?, dir, sources)
     }
 }
 

@@ -11,7 +11,9 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use auris_core::{Album, Artist, AudioFormat, MutexExt, Result, Track, UserData, is_audio_file};
+use auris_core::{
+    Album, Artist, AudioFormat, AurisError, MutexExt, Result, Track, UserData, is_audio_file,
+};
 use auris_sources::{SourcesManager, parse_src_uri};
 use auris_store::View;
 
@@ -30,9 +32,26 @@ pub(crate) struct Answers {
     pub(crate) sources: HashSet<String>,
     /// Files that are there and could not be read.
     pub(crate) unread: HashSet<String>,
+    /// `CoverStore::resets` when the scan began.
+    pub(crate) resets: u32,
 }
 
 impl Answers {
+    pub(crate) fn of(store: &CoverStore) -> Self {
+        Answers {
+            resets: store.resets(),
+            ..Default::default()
+        }
+    }
+
+    /// An error once the library is reset: the scan has nothing to do any more.
+    pub(crate) fn check(&self, store: &CoverStore) -> Result<()> {
+        match store.resets() == self.resets {
+            true => Ok(()),
+            false => Err(AurisError::other("the library was reset")),
+        }
+    }
+
     /// The files of `source` were read to the last one.
     pub(crate) fn add(&mut self, store: &CoverStore, source: &str) -> Result<()> {
         self.sources.insert(source.into());
@@ -188,7 +207,7 @@ pub(crate) fn link_waiting(
     sources: &SourcesManager,
     scan: &Answers,
 ) -> Result<()> {
-    if store.store.view()?.restored()?.is_empty() {
+    if store.store.long_view()?.restored()?.is_empty() {
         return Ok(());
     }
     let next = store.next_sources.lock_or_recover();
@@ -265,6 +284,7 @@ fn by_tags(
     let Answers {
         sources: answered,
         unread,
+        ..
     } = scan.unwrap_or(&indexed);
     let gone = |t: &&&Track| {
         let answered = answered.contains(&t.source_id) && !unread.contains(&t.uri);
