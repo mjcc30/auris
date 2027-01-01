@@ -3,11 +3,17 @@
 //! which goes on when the opening it works for is given up (#1014).
 
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use auris_core::{BrowseEntry, MutexExt, Result};
 
 use super::search_sync;
 use crate::manager::prepare::{WantedWhileHeld, cancel_flag, check_wanted};
+
+/// Longest yt-dlp for one track, a search or a link (#1170): the next ones wait
+/// for it, and so does the listener. It takes about 5 s on a Raspberry Pi. On a
+/// silent network it would give its own reason, but only after 164 s: too long.
+pub(super) const TRACK_LIMIT: Duration = Duration::from_secs(60);
 
 /// The last search given up while it ran, and what it found: (source, text).
 type GivenUp = Option<((String, String), Vec<BrowseEntry>)>;
@@ -42,4 +48,47 @@ pub(crate) async fn search_copy(source_id: String, query: String) -> Result<Vec<
         Ok(found)
     })
     .await?
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::super::run_ytdlp_inner;
+    use super::*;
+    use crate::test_script::write_script;
+
+    /// A yt-dlp that hangs gives its place to the one of the next track.
+    #[test]
+    fn a_ytdlp_that_hangs_gives_its_place_1170() {
+        let dir = std::env::temp_dir().join(format!("auris-hung-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tool = dir.join("yt-dlp.cmd");
+        let body = if cfg!(windows) {
+            "@echo off\r\nping -n 20 127.0.0.1 >nul\r\n"
+        } else {
+            "#!/bin/sh\nsleep 20\n"
+        };
+        write_script(&tool, body);
+        let start = Instant::now();
+        let hung = std::thread::spawn(move || {
+            let _one_call = one_call();
+            let path = || Ok(tool.display().to_string());
+            run_ytdlp_inner(&["x"], Duration::from_secs(1), true, path, || {
+                panic!("it is there: nothing to install")
+            })
+        });
+        let error = hung.join().unwrap().unwrap_err().to_string();
+        drop(one_call());
+        let waited = start.elapsed();
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(
+            error.contains("n'a pas répondu à temps (yt-dlp arrêté après 1 s)"),
+            "{error}"
+        );
+        assert!(
+            waited < Duration::from_secs(10),
+            "next one after {waited:?}"
+        );
+    }
 }

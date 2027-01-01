@@ -46,9 +46,6 @@ impl SourcesManager {
         prefetch: bool,
     ) -> Result<Box<dyn SeekRead>> {
         if uri.starts_with("spotify:") {
-            // One search at a time (#832): the preparation of the next track
-            // and its playback never run two yt-dlp extractions together.
-            let _one_at_a_time = self.spotify_resolving.lock().await;
             return Box::pin(crate::spotify_match::open(self, uri, prefetch)).await;
         }
         // #666: a Deezer track plays its full-length copy, else its preview
@@ -217,6 +214,21 @@ mod tests {
             "{log}"
         );
         assert!(!log.contains("MARK"), "{log}");
+    }
+
+    /// The copy the user chose for a Spotify track may be a Deezer track, which
+    /// has a copy of its own.
+    #[tokio::test]
+    async fn a_spotify_track_whose_copy_is_on_deezer_plays_1170() {
+        let (m, opened) = manager(true);
+        let track = "spotify:track:0123456789abcdefghijkl";
+        m.spotify_cache
+            .lock()
+            .unwrap()
+            .insert(track.into(), "src://dz/track/1".into());
+        let played = tokio::time::timeout(std::time::Duration::from_secs(5), read_all(&m, track));
+        assert_eq!(played.await.expect("it waits for itself"), "full");
+        assert_eq!(*opened.lock().unwrap(), ["video/a"]);
     }
 
     #[tokio::test]

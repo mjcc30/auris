@@ -143,17 +143,23 @@ impl Engine {
         if let Some(h) = self.prepare_next.take() {
             h.stop();
         }
+        if let Some((_, h)) = self.prepare_opening.take() {
+            h.stop();
+        }
         self.prepare_done_uri = None;
     }
 
     /// `clear_prepare` when `opening` starts. If it is the track under
     /// preparation, the preparation goes on: the open waits for it and
-    /// reuses what it found (#869).
+    /// reuses what it found (#869), until another track starts (#1170).
     pub(super) fn clear_prepare_for(&mut self, opening: &str) {
-        if self.prepare_done_uri.as_deref() == Some(opening) {
-            self.prepare_next = None; // dropped without setting `cancel`
-        }
+        let goes_on = if self.prepare_done_uri.as_deref() == Some(opening) {
+            self.prepare_next.take().map(|h| (opening.to_string(), h))
+        } else {
+            self.prepare_opening.take_if(|(uri, _)| uri == opening)
+        };
         self.clear_prepare();
+        self.prepare_opening = goes_on;
     }
 }
 
@@ -288,6 +294,11 @@ mod tests {
 
     /// Whether starting `opening` cancels a running preparation of NEXT.
     fn cancelled_by_opening(opening: &str) -> bool {
+        cancelled_after(&[opening])
+    }
+
+    /// The same after several tracks started one after the other.
+    fn cancelled_after(openings: &[&str]) -> bool {
         let mut engine = playing_engine();
         let cancel = Arc::new(AtomicBool::new(false));
         let (_msg_tx, msg_rx) = mpsc::channel();
@@ -296,7 +307,9 @@ mod tests {
             cancel: cancel.clone(),
         });
         engine.prepare_done_uri = Some(NEXT.into());
-        engine.start_track(opening.into(), None);
+        for opening in openings {
+            engine.start_track(opening.to_string(), None);
+        }
         assert!(engine.prepare_next.is_none());
         assert!(engine.prepare_done_uri.is_none());
         let cancelled = cancel.load(Ordering::SeqCst);
@@ -314,6 +327,15 @@ mod tests {
     #[test]
     fn opening_another_track_cancels_the_preparation_869() {
         assert!(cancelled_by_opening(CURRENT));
+    }
+
+    /// Two quick Next: the first one opens the track under preparation, the
+    /// second one skips it.
+    #[test]
+    fn a_track_skipped_while_it_opens_is_no_longer_prepared_1170() {
+        assert!(cancelled_after(&[NEXT, CURRENT]));
+        // opened again (another output format): its preparation still helps
+        assert!(!cancelled_after(&[NEXT, NEXT]));
     }
 
     #[test]
