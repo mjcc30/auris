@@ -8,7 +8,7 @@ const many = <T,>(n: number, make: (i: number) => T): T[] => Array.from({ length
 const track = (i: number) => ({
   id: `t${i}`, uri: `src://s/${i}.flac`, title: `Titre ${i}`, artist: "Artiste", album: "Album", source_id: "s", duration_secs: 60, format: null, has_cover: false,
 });
-const albums = many(400, (i) => ({ id: `a${i}`, title: `Album ${i}`, artist: "Artiste", year: 2000, cover_track_id: null, track_count: 3, duration_secs: 60 }));
+const albums = many(400, (i) => ({ id: `a${i}`, title: `Album ${i}`, artist: "Artiste", year: 2000, cover_track_id: null, track_count: i ? 12 : 1, duration_secs: 60 }));
 const LISTS = [["Titres", ".tracks tbody tr"], ["Albums", ".grid .card"], ["Artistes", ".artist-card"]] as const;
 
 async function openLibrary(page: Page, textScale = "default", language = "fr") {
@@ -190,6 +190,15 @@ test("the bar speaks the language of the app", async ({ page }) => {
   await page.route("**/api/packs/locale/en.json", (route) => route.fulfill({ json: { Titres: "Tracks", Artistes: "Artists" } }));
   await openLibrary(page, "default", "en");
   await expect(page.locator("main.content .seg-btn")).toHaveText(["Tracks", "Albums", "Artists"]);
+});
+
+test("the album cards count their tracks in the language of the app", async ({ page }) => {
+  await page.route("**/api/packs/locale/en.json", (route) => route.fulfill({ path: "public/locales/en.json" }));
+  await openLibrary(page, "default", "en");
+  await tab(page, "Albums").click();
+  const counts = page.locator(".grid .card .s");
+  await expect(counts.nth(0)).toHaveText("Artiste · 1 track · 1:00");
+  await expect(counts.nth(1)).toHaveText("Artiste · 12 tracks · 1:00");
 });
 
 test("a phone on its side keeps room for the list", async ({ page }) => {

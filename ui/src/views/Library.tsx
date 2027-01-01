@@ -272,7 +272,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
                 <BrowseBtn onClick={() => browseAlbum(a.id)} />
               </div>
               <div className="t">{a.title}</div>
-              <div className="s">{a.artist} · {a.track_count} titres · {fmtTime(a.duration_secs)}</div>
+              <div className="s">{a.artist} · {cl(a.track_count, "titre", "titres")} · {fmtTime(a.duration_secs)}</div>
             </div>
           )}
         </LongList>

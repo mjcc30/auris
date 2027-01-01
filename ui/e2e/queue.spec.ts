@@ -61,3 +61,25 @@ test.describe("File d'attente — réordonnancement (#432)", () => {
     await expect(rowTitle(page, 0)).toContainText("Morceau Deux");
   });
 });
+
+test.describe("in English (#1198)", () => {
+  test.use({ serviceWorkers: "block" }); // the service worker answers before page.route
+
+  test("the message of a saved queue is translated, its count too", async ({ page }) => {
+    await page.route("**/api/packs/locale/en.json", (route) => route.fulfill({ path: "public/locales/en.json" }));
+    await page.request.post("/api/__test/reset");
+    await page.request.put("/api/settings", { data: { appearance: { theme: "dark", accent: "#D4AF37", language: "en", background: null } } });
+    await page.goto("/");
+    await page.locator(".nav-item", { hasText: "Queue" }).click();
+    page.on("dialog", (dialog) => dialog.accept("Mix"));
+    const save = page.locator("main.content .toolbar button", { hasText: "Enregistrer" });
+    await save.click();
+    await expect(page.locator(".toast")).toHaveText("Playlist “Mix” saved (3 tracks)");
+    for (const left of [2, 1]) {
+      await page.locator("table.tracks tbody tr").first().getByRole("button", { name: "Remove from the queue" }).click();
+      await expect(page.locator("table.tracks tbody tr")).toHaveCount(left);
+    }
+    await save.click();
+    await expect(page.locator(".toast")).toHaveText("Playlist “Mix” saved (1 track)");
+  });
+});
