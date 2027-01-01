@@ -94,6 +94,45 @@ SCENARIOS[1133] = async (page) => {
   await swipe(await page.locator(".stats-cols").evaluate((el) => el.offsetTop - 90));
 };
 
+// #1198: the library scrolled, on a phone and a wide screen, in the dark and the light theme, over a
+// picture, and on a phone on its side. Before, Titles, Albums and Artists are gone; after, they stand
+// under the header. issue-1198.png is the phone in the dark theme, the others say what they show.
+SCENARIOS[1198] = async (page) => {
+  const items = Array.from({ length: 200 }, (_, i) => ({
+    id: `s${i}`, title: `${["Blue Train", "So What", "Naima", "Take Five", "Strange Fruit"][i % 5]} ${i + 1}`, artist: ["John Coltrane", "Miles Davis", "Dave Brubeck"][i % 3],
+    album: "Jazz Classics", uri: `auris://local/s${i}`, source_id: "mock-local", duration_secs: 180 + i, format: null, has_cover: false,
+  }));
+  await page.route("**/api/library/tracks/page**", (route) => route.fulfill({ json: { total: items.length, items } }));
+  await page.route("**/picture-1198.svg", (route) => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90" preserveAspectRatio="none"><path fill="#f4c95d" d="M0 0h160v90H0z"/><path fill="#d1495b" d="M0 40 50 10 110 60 160 20V90H0z"/><path fill="#30638e" d="M0 70 60 45 120 80 160 55V90H0z"/><circle cx="125" cy="20" r="12" fill="#fff"/></svg>',
+  }));
+  const open = async (width, height, theme, background = null) => {
+    await page.setViewportSize({ width, height });
+    await post("/api/__test/reset");
+    await fetch(`${BASE}/api/settings`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ appearance: { theme, accent: "#D4AF37", language: "fr", background } }),
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Bibliothèque" }).dispatchEvent("click");
+    await page.locator("table.tracks tbody tr").nth(199).waitFor({ state: "attached" });
+    await page.locator("main.content").evaluate((el) => { el.scrollTop = 3030; });
+    await page.waitForTimeout(500);
+  };
+  const shot = (name) => page.screenshot({ path: join(OUT, `issue-1198-${name}.png`) });
+  for (const [width, height] of [[360, 740], [1280, 800]]) {
+    for (const [name, theme, background] of [["dark", "dark"], ["light", "light"], ["picture", "dark", "/picture-1198.svg"]]) {
+      await open(width, height, theme, background);
+      await shot(`${width}-${name}`);
+    }
+  }
+  await open(740, 360, "dark");
+  await shot("740x360-dark");
+  await open(360, 740, "dark");
+};
+
 // Fresh mock state with the given sources, on the home page.
 async function openHome(page, extraSources = []) {
   await post("/api/__test/reset");
