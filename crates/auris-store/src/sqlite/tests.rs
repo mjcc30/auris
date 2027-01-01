@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::sync::mpsc;
 
 use auris_core::FavKind;
@@ -408,17 +409,35 @@ fn an_error_of_sqlite_keeps_its_kind() {
     ));
 }
 
+/// Nothing of the library is left in the file, and what sled had beside it goes.
 #[test]
-fn a_folder_that_refuses_a_file_says_why() {
-    let error = |kind: ErrorKind| file_error(Path::new("library.lock"), &kind.into());
-    assert!(matches!(
-        error(ErrorKind::StorageFull),
-        StoreError::DiskFull(_)
-    ));
-    assert!(matches!(
-        error(ErrorKind::PermissionDenied),
-        StoreError::ReadOnly(_)
-    ));
-    let other = error(ErrorKind::NotFound);
-    assert!(matches!(other, StoreError::Io(m) if m.starts_with("library.lock: ")));
+fn a_reset_leaves_an_empty_library_to_the_next_start() {
+    let folder = Folder::new();
+    let store = open_sqlite(&folder.0).unwrap();
+    let text = "a secret of the user ".repeat(5000);
+    let mut c = store.change().unwrap();
+    c.set_bio("björk", &text).unwrap();
+    c.set_favorite(FavKind::Track, "t1", true).unwrap();
+    c.commit().unwrap();
+    let old = folder.0.join("library");
+    std::fs::create_dir_all(old.join("blobs")).unwrap();
+    std::fs::write(old.join("db"), "old").unwrap();
+    std::fs::create_dir(folder.0.join("library-convert")).unwrap();
+
+    store.reset().unwrap();
+    let empty = |store: &dyn Store| {
+        let v = store.view().unwrap();
+        assert!(v.favorites().unwrap().tracks.is_empty());
+        assert_eq!(v.bio("björk").unwrap(), None);
+    };
+    empty(&*store);
+    assert!(!old.exists() && !folder.0.join("library-convert").exists());
+    let busy = open_sqlite(&folder.0).err();
+    assert!(matches!(busy, Some(StoreError::Busy(_))), "{busy:?}");
+    drop(store);
+    let bytes = std::fs::read(folder.0.join(FILE)).unwrap();
+    let secret = b"a secret of the user";
+    assert!(!bytes.windows(secret.len()).any(|w| w == secret));
+    assert!(bytes.len() < text.len() * 2, "{} bytes", bytes.len());
+    empty(&*open_sqlite(&folder.0).unwrap());
 }

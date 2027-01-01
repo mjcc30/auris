@@ -8,7 +8,7 @@ use auris_core::{
     ShareLink, SkipEntry, Track, UserData,
 };
 
-use crate::Result;
+use crate::{Result, StoreError};
 
 /// sha256 of a picture.
 pub type Digest = [u8; 32];
@@ -30,6 +30,9 @@ pub trait Store: Send + Sync {
     fn old_pictures(&self) -> Option<&dyn OldPictures> {
         None
     }
+    /// Factory reset: nothing is left, here or in what another database has in the
+    /// same folder, so that no later start brings it back.
+    fn reset(&self) -> Result<()>;
 }
 
 /// What a move of old pictures calls with some of them, by track.
@@ -48,6 +51,63 @@ pub trait OldPictures: Send + Sync {
     fn move_some(&self, keep: KeepPictures) -> Result<bool>;
     /// Auris stops, and it is not a crash: a move that dies too often is given up.
     fn stop(&self) -> Result<()>;
+}
+
+/// What is kept about a track or an artist, also one that has no record.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kept<'a> {
+    /// By track.
+    Cover(&'a str, Digest),
+    /// By key of the artist.
+    Bio(&'a str, &'a str),
+    /// By track.
+    Loudness(&'a str, f64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum RecordKind {
+    Track,
+    Album,
+    Artist,
+}
+
+/// A record that cannot be read, while its address or its key still gives its id.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Lost {
+    pub kind: RecordKind,
+    /// Address of the track, or key of the album or of the artist.
+    pub key: String,
+    pub id: String,
+    /// `false` if there is no record at all.
+    pub damaged: bool,
+}
+
+impl Lost {
+    /// `None` if the record can be read.
+    pub(crate) fn find(
+        index: &dyn IndexRead,
+        kind: RecordKind,
+        key: String,
+        id: String,
+    ) -> Result<Option<Lost>> {
+        let found = match kind {
+            RecordKind::Track => index.track(&id).map(|t| t.is_some()),
+            RecordKind::Album => index.album(&id).map(|a| a.is_some()),
+            RecordKind::Artist => index.artist(&id).map(|a| a.is_some()),
+        };
+        let damaged = match found {
+            Ok(true) => return Ok(None),
+            Ok(false) => false,
+            Err(StoreError::Damaged(_)) => true,
+            Err(e) => return Err(e),
+        };
+        Ok(Some(Lost {
+            kind,
+            key,
+            id,
+            damaged,
+        }))
+    }
 }
 
 pub trait View: IndexRead + UserRead {
@@ -90,6 +150,9 @@ pub trait IndexRead {
     /// Each with the key it was put under, in no particular order.
     fn artists(&self) -> Result<Vec<(String, Artist)>>;
 
+    /// In no particular order.
+    fn lost(&self) -> Result<Vec<Lost>>;
+
     /// Picture of a track.
     fn cover(&self, track_id: &str) -> Result<Option<Digest>>;
     /// Every picture a track has.
@@ -100,6 +163,8 @@ pub trait IndexRead {
     /// Integrated loudness of a track, in LUFS.
     fn loudness(&self, track_id: &str) -> Result<Option<f64>>;
     fn loudness_count(&self) -> Result<usize>;
+    /// All three of them, in no particular order.
+    fn each_kept(&self, f: &mut dyn FnMut(Kept)) -> Result<()>;
 
     /// Tracks whose depth is still to be read again (#1089); `None` until
     /// `list_unread_depths`.
@@ -116,6 +181,9 @@ pub trait IndexWrite {
     /// By id. An address has one track: another one that had it is removed, so ask
     /// `track_id` first.
     fn put_track(&mut self, track: &Track) -> Result<()>;
+    /// The record of this address is lost, not its id: it is a damaged track until
+    /// `put_track` writes it again.
+    fn keep_track_id(&mut self, uri: &str, id: &str) -> Result<()>;
     fn remove_track(&mut self, id: &str) -> Result<()>;
     /// By id. A key has one album: another one that had it is removed.
     fn put_album(&mut self, key: &str, album: &Album) -> Result<()>;
@@ -155,6 +223,8 @@ pub trait UserRead {
     fn app_queue(&self) -> Result<Option<AppQueue>>;
     /// Copy chosen for a `spotify:track:<id>`.
     fn match_choice(&self, key: &str) -> Result<Option<String>>;
+    /// All of it, without the records it names.
+    fn user_lists(&self) -> Result<UserData>;
     /// All of it, with the records it names.
     fn user_data(&self) -> Result<UserData>;
 }

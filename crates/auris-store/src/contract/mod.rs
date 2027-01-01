@@ -14,6 +14,7 @@ mod changes;
 mod damage;
 mod full;
 mod index;
+mod kept;
 mod kills;
 mod regroup;
 mod user;
@@ -30,10 +31,12 @@ pub(crate) type Open<'a> = &'a dyn Fn(&Path) -> Result<Box<dyn Store>>;
 type Case = (&'static str, fn(&dyn Store));
 
 pub(crate) fn suite(open: Open) {
-    let cases: [Case; 15] = [
+    let cases: [Case; 18] = [
         ("tracks", index::tracks),
         ("albums and artists", index::albums_and_artists),
         ("kept about a track", index::kept_about_a_track),
+        ("everything kept", kept::each_kept),
+        ("an id without its record", kept::ids_of_lost_tracks),
         ("marks of a restore", index::marks_of_a_restore),
         ("room", full::room),
         ("favorites and pins", user::favorites_and_pins),
@@ -41,6 +44,7 @@ pub(crate) fn suite(open: Open) {
         ("records of the user", user::records),
         ("all the user data", user::replaced),
         ("named records", user::named_records),
+        ("factory reset", kept::reset),
         ("a dropped change", changes::dropped),
         ("one handle per thread", changes::one_handle_per_thread),
         ("no half change", changes::no_half_change),

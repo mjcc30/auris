@@ -186,13 +186,13 @@ impl UserRead for Access<'_> {
         self.find(&MATCH_CHOICES, &[(0, key)], |row| row.get(1))
     }
 
-    fn user_data(&self) -> Result<UserData> {
+    fn user_lists(&self) -> Result<UserData> {
         let mut match_choices = BTreeMap::new();
         self.each(&MATCH_CHOICES, "", &mut |row| {
             match_choices.insert(row.get(0)?, row.get(1)?);
             Ok(())
         })?;
-        let mut data = UserData {
+        Ok(UserData {
             favorites: self.favorites()?,
             pins: self.pins()?,
             playlists: self.playlists()?,
@@ -204,7 +204,11 @@ impl UserRead for Access<'_> {
             shares: self.shares()?,
             match_choices,
             ..Default::default()
-        };
+        })
+    }
+
+    fn user_data(&self) -> Result<UserData> {
+        let mut data = self.user_lists()?;
         let (mut tracks, mut albums, mut artists) = (Vec::new(), Vec::new(), Vec::new());
         for id in data.named_ids() {
             tracks.extend(self.or_left_out(self.track(id))?);

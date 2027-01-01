@@ -69,6 +69,9 @@ pub(super) const BOOKMARKS: Table = table("bookmarks", &[TRACK_ID, DATA]);
 pub(super) const APP_QUEUE: Table = table("app_queue", &[ID, DATA]);
 pub(super) const MATCH_CHOICES: Table = table("match_choices", &[KEY, "uri TEXT NOT NULL"]);
 
+/// About the file itself.
+pub(super) const META: Table = table("meta", &[KEY, "value TEXT NOT NULL"]);
+
 pub(super) const INDEX: [Table; 9] = [
     TRACKS,
     ALBUMS,

@@ -2,15 +2,15 @@
 //! In WAL mode a reader never waits for the writer.
 
 use std::collections::HashSet;
-use std::fs::{File, TryLockError};
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread::ThreadId;
 use std::time::Duration;
 
+use auris_core::MutexExt;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
+use crate::files::{self, LOCK, Lock, SQLITE as FILE, file_error, lock};
 use crate::{Change, Result, Store, StoreError, View};
 
 mod access;
@@ -19,9 +19,8 @@ mod table;
 mod user;
 
 use access::Access;
+use table::META;
 
-const FILE: &str = "library.sqlite";
-const LOCK: &str = "library.lock";
 /// `user_version` of the file. A change of the tables adds one, and a step to
 /// `create` for the files of the version before.
 const VERSION: u32 = 1;
@@ -48,7 +47,8 @@ pub(crate) const SETTINGS: Settings = Settings {
 
 /// Opens, or creates, the library in `dir`.
 pub fn open_sqlite(dir: &Path) -> Result<Box<dyn Store>> {
-    Ok(Box::new(SqliteStore::open(dir, SETTINGS)?))
+    let lock = lock_folder(dir)?;
+    Ok(Box::new(SqliteStore::open_locked(dir, SETTINGS, lock)?))
 }
 
 pub(crate) struct SqliteStore {
@@ -63,24 +63,21 @@ pub(crate) struct SqliteStore {
     _lock: Lock,
 }
 
-struct Lock(File);
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        // closing is not enough: on Linux a program being started has a copy of
-        // the file for a moment, and the copy keeps the lock
-        let _ = self.0.unlock();
-    }
-}
-
 impl SqliteStore {
+    #[cfg(test)]
     pub(crate) fn open(dir: &Path, settings: Settings) -> Result<Self> {
-        std::fs::create_dir_all(dir).map_err(|e| file_error(dir, &e))?;
-        let lock = lock(&dir.join(LOCK))?;
+        Self::open_locked(dir, settings, lock_folder(dir)?)
+    }
+
+    /// `lock` is that of `lock_folder`.
+    pub(crate) fn open_locked(dir: &Path, settings: Settings, lock: Lock) -> Result<Self> {
         let path = dir.join(FILE);
         let (writer, readers) = match open_three(&path, settings) {
             Ok((writer, readers)) => (writer, Some(readers)),
-            Err(e @ (StoreError::Damaged(_) | StoreError::NewerVersion(_))) => return Err(e),
+            Err(StoreError::Damaged(e)) => {
+                return Err(StoreError::Damaged(format!("{}: {e}", path.display())));
+            }
+            Err(e @ StoreError::NewerVersion(_)) => return Err(e),
             // the memory they share is a file: a full disk, or a network folder,
             // can refuse it
             Err(e) => {
@@ -102,6 +99,12 @@ impl SqliteStore {
     fn reader(&self, i: usize) -> &Mutex<Connection> {
         self.readers.as_ref().map_or(&self.writer, |r| &r[i])
     }
+}
+
+/// Keeps the other Auris away from `dir`, made if it is not there.
+pub(crate) fn lock_folder(dir: &Path) -> Result<Lock> {
+    std::fs::create_dir_all(dir).map_err(|e| file_error(dir, &e))?;
+    lock(&dir.join(LOCK))
 }
 
 impl Store for SqliteStore {
@@ -135,39 +138,22 @@ impl Store for SqliteStore {
             needed / 1_000_000
         )))
     }
-}
 
-/// SQLite lets two programs open the same file: two Auris would each keep lists
-/// the other one changes.
-fn lock(path: &Path) -> Result<Lock> {
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)
-        .map_err(|e| file_error(path, &e))?;
-    match file.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => {
-            let message = format!("another Auris has {}", path.display());
-            return Err(StoreError::Busy(message));
+    /// The file stays, empty: it is open, and it says that the old library is not
+    /// to be converted again. So does `LOCK`: without it a second Auris could
+    /// start.
+    fn reset(&self) -> Result<()> {
+        let c = Access::begin(self, &self.writer, "BEGIN IMMEDIATE")?;
+        for table in table::INDEX.iter().chain(&table::USER).chain([&META]) {
+            c.write(&format!("DELETE FROM {}", table.name), [])?;
         }
-        // some network folders have no locks
-        Err(TryLockError::Error(e)) => {
-            tracing::warn!("library: {} not locked: {e}", path.display())
+        Box::new(c).commit()?;
+        // the deleted rows leave the file too
+        let clean = "VACUUM; PRAGMA wal_checkpoint(TRUNCATE)";
+        if let Err(e) = self.writer.lock_or_recover().execute_batch(clean) {
+            tracing::warn!("library: emptied, but its file is not smaller: {e}");
         }
-    }
-    Ok(Lock(file))
-}
-
-fn file_error(path: &Path, e: &std::io::Error) -> StoreError {
-    let message = format!("{}: {e}", path.display());
-    match e.kind() {
-        ErrorKind::StorageFull => StoreError::DiskFull(message),
-        ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => {
-            StoreError::ReadOnly(message)
-        }
-        _ => StoreError::Io(message),
+        files::remove_old(&self.dir)
     }
 }
 
@@ -210,6 +196,7 @@ fn create(c: &Connection) -> Result<()> {
     let tables: String = table::INDEX
         .iter()
         .chain(&table::USER)
+        .chain([&META])
         .map(table::Table::create)
         .collect();
     let all = format!("BEGIN IMMEDIATE; {tables} PRAGMA user_version={VERSION}; COMMIT;");

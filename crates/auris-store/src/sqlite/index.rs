@@ -10,7 +10,7 @@ use super::table::{
     ALBUMS, ARTISTS, BIOS, COVERS, LOUDNESS, RESTORED, Row, TRACKS, Table, UNREAD_DEPTHS,
     UNREAD_SOURCES,
 };
-use crate::{Digest, IndexRead, IndexWrite, Result};
+use crate::{Digest, IndexRead, IndexWrite, Kept, Lost, RecordKind, Result};
 
 const LISTED: &str = "";
 
@@ -109,6 +109,20 @@ impl IndexRead for Access<'_> {
         self.all_keyed(&ARTISTS)
     }
 
+    fn lost(&self) -> Result<Vec<Lost>> {
+        let mut lost = Vec::new();
+        for (kind, table) in [
+            (RecordKind::Track, &TRACKS),
+            (RecordKind::Album, &ALBUMS),
+            (RecordKind::Artist, &ARTISTS),
+        ] {
+            for (id, key) in self.ids_and_keys(table)? {
+                lost.extend(Lost::find(self, kind, key, id)?);
+            }
+        }
+        Ok(lost)
+    }
+
     fn cover(&self, track_id: &str) -> Result<Option<Digest>> {
         self.find(&COVERS, &[(0, track_id)], |row| row.get(1))
     }
@@ -132,6 +146,21 @@ impl IndexRead for Access<'_> {
 
     fn loudness_count(&self) -> Result<usize> {
         self.count(&LOUDNESS)
+    }
+
+    fn each_kept(&self, f: &mut dyn FnMut(Kept)) -> Result<()> {
+        self.each(&COVERS, "", &mut |row| {
+            f(Kept::Cover(row.text(0)?, row.get(1)?));
+            Ok(())
+        })?;
+        self.each(&BIOS, "", &mut |row| {
+            f(Kept::Bio(row.text(0)?, row.text(1)?));
+            Ok(())
+        })?;
+        self.each(&LOUDNESS, "", &mut |row| {
+            f(Kept::Loudness(row.text(0)?, row.get(1)?));
+            Ok(())
+        })
     }
 
     fn unread_depths(&self) -> Result<Option<Vec<String>>> {
@@ -158,6 +187,11 @@ impl IndexRead for Access<'_> {
 impl IndexWrite for Access<'_> {
     fn put_track(&mut self, track: &Track) -> Result<()> {
         self.put_record(&TRACKS, &track.id, &track.uri, track)
+    }
+
+    fn keep_track_id(&mut self, uri: &str, id: &str) -> Result<()> {
+        // no JSON: the row is whole, its record is not one
+        self.put(&TRACKS, &[id.into(), uri.into(), ValueRef::Blob(b"")])
     }
 
     fn remove_track(&mut self, id: &str) -> Result<()> {

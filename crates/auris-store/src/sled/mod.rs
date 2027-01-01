@@ -18,7 +18,7 @@ use auris_core::MutexExt;
 use sled::transaction::{TransactionError, Transactional};
 use sled::{Batch, IVec};
 
-use crate::{Change, OldPictures, Result, Store, StoreError, View};
+use crate::{Change, OldPictures, Result, Store, StoreError, View, files};
 
 mod access;
 mod blobs;
@@ -123,6 +123,7 @@ pub(crate) struct SledStore {
     writer: Mutex<()>,
     /// Folder of the index before #935, if its pictures still have to move.
     old: PathBuf,
+    data_dir: PathBuf,
 }
 
 /// What a thread left behind by `within` needs too.
@@ -168,6 +169,7 @@ impl SledStore {
             shared: Arc::new(shared),
             writer: Mutex::new(()),
             old: data_dir.join(pictures::OLD_DIR),
+            data_dir: data_dir.to_path_buf(),
         })
     }
 
@@ -301,6 +303,12 @@ impl Store for SledStore {
 
     fn old_pictures(&self) -> Option<&dyn OldPictures> {
         Some(self)
+    }
+
+    /// sled goes on in memory until the end of Auris, and the next start finds
+    /// nothing.
+    fn reset(&self) -> Result<()> {
+        files::remove_all(&self.data_dir)
     }
 }
 
