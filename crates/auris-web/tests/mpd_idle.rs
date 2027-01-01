@@ -172,7 +172,7 @@ async fn additions_made_together_are_all_kept_and_told_1096() {
     let before = told.borrow_and_update().playlists;
     let stored = lib.playlists();
     lib.update_playlist(&id, Some("New"), None, None).unwrap();
-    lib.restore_playlists(&stored).unwrap();
+    mpd_common::restore_playlists(&lib, &stored);
     assert!(lib.delete_playlist(&id).unwrap());
     assert!(!lib.delete_playlist(&id).unwrap());
     assert_eq!(told.borrow_and_update().playlists, before + 3);

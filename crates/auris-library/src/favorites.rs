@@ -34,12 +34,6 @@ impl Library {
         self.tree(TREE_FAVS).save([(FAVS_KEY, Some(enc(f)?))])
     }
 
-    /// Replaces favorites (backup restore).
-    pub fn restore_favorites(&self, f: &Favorites) -> Result<()> {
-        let _keeping = self.keeping();
-        self.save_favorites(f)
-    }
-
     /// Makes every item a favorite, or none of them, in one write: all or
     /// nothing. No write when they already are.
     pub fn set_favorites(&self, items: &[(FavKind, &str)], on: bool) -> Result<()> {
@@ -128,12 +122,6 @@ impl Library {
 
     fn save_pins(&self, p: &Pins) -> Result<()> {
         self.tree(TREE_PINS).save([(PINS_KEY, Some(enc(p)?))])
-    }
-
-    /// Replaces pins (backup restore).
-    pub fn restore_pins(&self, p: &Pins) -> Result<()> {
-        let _keeping = self.keeping();
-        self.save_pins(p)
     }
 
     /// Toggles a pin. Returns `true` if the resource is now pinned.

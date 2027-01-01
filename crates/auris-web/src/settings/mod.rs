@@ -3,6 +3,7 @@
 mod backup;
 mod control;
 mod power;
+mod restore;
 mod system;
 
 use axum::{
@@ -14,7 +15,7 @@ use serde::Serialize;
 
 use auris_core::{AurisError, ModulesSettings, MusicApps, MutexExt, RwLockExt, Settings};
 
-use crate::{ApiError, ApiResult, AppState, auth};
+use crate::{ApiError, ApiResult, AppState, auth, list_body};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -49,14 +50,17 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/api/music-apps", get(get_music_apps))
         // config backup / restore (#40)
         .route("/api/settings/backup", get(backup::get_backup))
-        .route("/api/settings/restore", post(backup::post_restore))
+        .route(
+            "/api/settings/restore",
+            list_body::limited(post(restore::post_restore), restore::MAX_BACKUP, "backup"),
+        )
         .route(
             "/api/settings/backup/webdav",
             post(backup::post_backup_webdav),
         )
         .route(
             "/api/settings/restore/webdav",
-            post(backup::post_restore_webdav),
+            post(restore::post_restore_webdav),
         )
         .route("/api/alarms", get(get_alarms))
 }

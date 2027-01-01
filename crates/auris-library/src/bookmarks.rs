@@ -1,8 +1,6 @@
 //! Bookmarks of the Subsonic apps (#1086): one per track, for the server, which
 //! has one user.
 
-use std::collections::BTreeMap;
-
 use auris_core::{Bookmark, Result};
 
 use crate::{Library, TREE_BOOKMARKS, dec, enc, se};
@@ -45,19 +43,5 @@ impl Library {
             return Ok(());
         }
         tree.save([(track_id, None)])
-    }
-
-    /// Replaces the bookmarks (backup restore).
-    pub fn restore_bookmarks(&self, bookmarks: &[Bookmark]) -> Result<()> {
-        let _keeping = self.keeping();
-        let mut records: BTreeMap<_, _> = self
-            .bookmarks()
-            .into_iter()
-            .map(|old| (old.track_id, None))
-            .collect();
-        for b in bookmarks {
-            records.insert(b.track_id.clone(), Some(enc(b)?));
-        }
-        self.tree(TREE_BOOKMARKS).save(records)
     }
 }

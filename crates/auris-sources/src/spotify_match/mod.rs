@@ -149,23 +149,42 @@ pub(crate) async fn found_copy(
     Ok(found)
 }
 
-/// Opens the copy of a `spotify:track:<id>` URI.
+/// Opens the copy of a `spotify:track:<id>` URI. A chosen file that is missing
+/// gives way to a search; the choice stays for the day it is back.
 pub(crate) async fn open(
     manager: &SourcesManager,
     uri: &str,
     prefetch: bool,
 ) -> Result<Box<dyn SeekRead>> {
-    let target = playable_uri(manager, uri).await?;
-    manager
-        .open_uri_with_priority(&target, prefetch)
-        .await
-        .map_err(|e| {
-            // the copy is gone (source removed, video deleted): look again next time
-            if let Ok(key) = track_key(uri) {
-                manager.spotify_cache.lock_or_recover().remove(&key);
-            }
-            search::open_error(&target, e)
-        })
+    let key = track_key(uri)?;
+    let mut target = playable_uri(manager, uri).await?;
+    let mut opened = manager.open_uri_with_priority(&target, prefetch).await;
+    let chosen = overrides(manager).and_then(|o| o.get(&key));
+    if let Err(e) = &opened
+        && chosen.as_ref() == Some(&target)
+        && may_be_a_file(manager, &target)
+    {
+        let shown = public_link(&target);
+        tracing::warn!("spotify: chosen copy {shown} not opened ({e}), another one is searched");
+        target = found_copy(manager, &key, spotify_track_info(&key)).await?;
+        opened = manager.open_uri_with_priority(&target, prefetch).await;
+    }
+    opened.map_err(|e| {
+        // the copy is gone (source removed, video deleted): look again next time
+        manager.spotify_cache.lock_or_recover().remove(&key);
+        search::open_error(&target, e)
+    })
+}
+
+/// Of a source of files, or of one that was removed.
+fn may_be_a_file(manager: &SourcesManager, uri: &str) -> bool {
+    match resolve_uri(uri) {
+        Ok(UriRef::Src { source_id, .. }) => {
+            let source = manager.get(&source_id);
+            source.is_none_or(|s| s.kind.is_scannable())
+        }
+        _ => false,
+    }
 }
 
 /// Copies of a Spotify track on the sources, to choose from (#832).

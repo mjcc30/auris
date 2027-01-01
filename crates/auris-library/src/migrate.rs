@@ -59,7 +59,7 @@ fn retry<T, E>(mut f: impl FnMut() -> std::result::Result<T, E>) -> std::result:
 /// An error if the disk has less than `needed` free bytes, `None` if unknown.
 pub(crate) fn room(free: Option<u64>, needed: u64) -> Result<()> {
     match free {
-        Some(free) if free < needed => Err(AurisError::other(format!(
+        Some(free) if free < needed => Err(AurisError::DiskFull(format!(
             "{} MB free on the disk, {} MB needed: free some space",
             free / 1_000_000,
             needed / 1_000_000

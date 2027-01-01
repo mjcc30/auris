@@ -2,7 +2,7 @@
 //! `match_overrides`, `spotify:track:<id>` -> URI of the chosen copy. The
 //! library hands it to the sources, which read it before any search.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use auris_core::{MatchOverrides, MutexExt, Result};
 
@@ -13,15 +13,15 @@ pub(crate) const TREE_MATCH_OVERRIDES: &str = "match_overrides";
 
 pub(crate) struct SledMatchOverrides {
     tree: Tree,
-    /// Held while a choice is saved, see `Tree::save`.
-    writing: Mutex<()>,
+    /// `choices_writing` of the `CoverStore`.
+    writing: Arc<Mutex<()>>,
 }
 
 impl SledMatchOverrides {
-    pub(crate) fn open(db: &Index) -> Result<Self> {
+    pub(crate) fn open(db: &Index, writing: Arc<Mutex<()>>) -> Result<Self> {
         Ok(SledMatchOverrides {
             tree: db.open_tree(TREE_MATCH_OVERRIDES).map_err(se)?,
-            writing: Mutex::new(()),
+            writing,
         })
     }
 
@@ -69,7 +69,7 @@ mod tests {
     fn a_choice_is_kept_replaced_and_forgotten_832() {
         let dir = folder();
         let db = open(&dir);
-        let store = SledMatchOverrides::open(&db).unwrap();
+        let store = SledMatchOverrides::open(&db, Arc::default()).unwrap();
         assert_eq!(store.get(KEY), None);
         store.set(KEY, "src://yt/video/a").unwrap();
         store.set(KEY, "src://yt/video/b").unwrap();
@@ -87,13 +87,13 @@ mod tests {
         let dir = folder();
         {
             let db = open(&dir);
-            SledMatchOverrides::open(&db)
+            SledMatchOverrides::open(&db, Arc::default())
                 .unwrap()
                 .set(KEY, "src://ar/file/x/y.flac")
                 .unwrap();
         }
         let db = open(&dir);
-        let store = SledMatchOverrides::open(&db).unwrap();
+        let store = SledMatchOverrides::open(&db, Arc::default()).unwrap();
         assert_eq!(store.get(KEY).as_deref(), Some("src://ar/file/x/y.flac"));
         drop(store);
         drop(db);
