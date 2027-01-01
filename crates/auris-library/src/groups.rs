@@ -118,6 +118,8 @@ impl<T> Default for Entries<T> {
 
 impl Plan {
     fn of(view: &dyn View) -> Result<Plan> {
+        // a change can have met some before, and removed them
+        let before = view.damaged();
         let mut tracks = Vec::new();
         view.each_track(&mut |mut t| {
             t.lyrics = None;
@@ -137,8 +139,8 @@ impl Plan {
                 || artist.is_some_and(|a| artists.contains_key(&a.key()[..]))
         })?;
         // not for a damaged entry: it is made again from its tracks
-        if view.damaged() > 0 {
-            let damaged = view.damaged();
+        let damaged = view.damaged() - before;
+        if damaged > 0 {
             tracing::warn!("library: albums left as they are, {damaged} records are damaged");
             return Ok(Plan::default());
         }
