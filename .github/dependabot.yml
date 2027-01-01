@@ -9,6 +9,20 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 3
     groups:
+      # npm refuses half of these two sets, so they move whole, majors included.
+      # A package joins the first group it matches: keep them above ui-deps.
+      react:
+        applies-to: version-updates
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
+      storybook:
+        applies-to: version-updates
+        patterns:
+          - "storybook"
+          - "@storybook/*"
       ui-deps:
         applies-to: version-updates
         patterns:
@@ -16,6 +30,11 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # Its major is the Node version of the CI (node-version in the workflows).
+      - dependency-name: "@types/node"
+        update-types:
+          - "version-update:semver-major"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
