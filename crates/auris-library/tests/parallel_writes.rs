@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use auris_core::{FavKind, PinKind, Playlist, Track};
+use auris_core::{AurisError, FavKind, PinKind, Playlist, Track};
 use auris_library::Library;
 
 #[allow(dead_code)] // nothing to scan here
@@ -121,18 +121,21 @@ fn songs_are_edited_by_the_places_a_client_sees() {
             lib.upsert_track(&t).unwrap();
         }
         let ids = |s: &str| s.chars().map(String::from).collect::<Vec<_>>();
-        let mut p = lib.create_playlist("Mix", ids("-a-b-")).unwrap();
+        let id = lib.create_playlist("Mix", ids("-a-b-")).unwrap().id;
         let now = |p: &Playlist| p.track_ids.concat();
 
-        assert_eq!(lib.song_count(&p), 2);
-        lib.insert_songs(&mut p, 1, ids("c"));
-        assert_eq!(now(&p), "-a-cb-");
-        lib.insert_songs(&mut p, 3, ids("a"));
-        assert_eq!(now(&p), "-a-cb-a");
-        assert_eq!(lib.take_songs(&mut p, 1..3), ids("cb"));
-        assert_eq!(now(&p), "-a--a");
-        assert!(lib.take_songs(&mut p, 2..9).is_empty());
-        assert_eq!(now(&p), "-a--a");
+        let edited = lib.edit_playlist(&id, None, |p, songs| {
+            assert_eq!(songs.count(p)?, 2);
+            songs.insert(p, 1, ids("c"))?;
+            assert_eq!(now(p), "-a-cb-");
+            songs.insert(p, 3, ids("a"))?;
+            assert_eq!(now(p), "-a-cb-a");
+            assert_eq!(songs.take(p, 1..3)?, ids("cb"));
+            assert_eq!(now(p), "-a--a");
+            assert!(songs.take(p, 2..9)?.is_empty());
+            Ok::<_, AurisError>(())
+        });
+        assert_eq!(now(&edited.unwrap().unwrap()), "-a--a");
     });
 }
 

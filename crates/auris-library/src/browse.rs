@@ -7,11 +7,9 @@ use std::sync::Arc;
 
 use auris_core::{Album, Artist, DecadeFacet, GenreFacet, LibraryStats, MutexExt, Track, fold};
 
+use crate::Library;
 use crate::index::{album_key_of, album_key_of_track};
-use crate::{
-    Library, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_BY_URI,
-    TREE_TRACKS, dec,
-};
+use crate::store::known;
 
 mod lists;
 pub(crate) use lists::page;
@@ -23,16 +21,13 @@ const TTL_FACETS: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Library {
     pub fn track(&self, id: &str) -> Option<Track> {
-        let t = self.tree(TREE_TRACKS);
-        t.get(id.as_bytes())
-            .ok()?
-            .and_then(|v| dec::<Track>(&v).ok())
+        self.read(|v| known(v.track(id)))
     }
 
     // ---------- reads ----------
 
     pub fn track_count(&self) -> usize {
-        self.tree(TREE_TRACKS).len()
+        self.read(|v| v.track_count())
     }
 
     pub fn tracks(&self) -> Vec<Track> {
@@ -49,13 +44,11 @@ impl Library {
                 return v.clone();
             }
         }
-        let tree = self.tree(TREE_TRACKS);
-        let mut out = Vec::new();
-        for (_, v) in tree.iter().flatten() {
-            if let Ok(t) = dec::<Track>(&v) {
-                out.push(t);
-            }
-        }
+        let mut out = self.read_list(|v| {
+            let mut all = Vec::new();
+            v.each_track(&mut |t| all.push(t))?;
+            Ok(all)
+        });
         out.sort_by(|a, b| {
             a.album_key
                 .cmp(&b.album_key)
@@ -102,13 +95,7 @@ impl Library {
     }
 
     pub fn get_by_uri(&self, uri: &str) -> Option<Track> {
-        let tree = self.tree(TREE_BY_URI);
-        let id = tree.get(uri.as_bytes()).ok()??;
-        let id: String = dec(&id).ok()?;
-        let t = self.tree(TREE_TRACKS);
-        t.get(id.as_bytes())
-            .ok()?
-            .and_then(|v| dec::<Track>(&v).ok())
+        self.read(|v| known(v.track_by_uri(uri)))
     }
 
     pub fn albums(&self) -> Vec<Album> {
@@ -125,12 +112,8 @@ impl Library {
                 return v.clone();
             }
         }
-        let tree = self.tree(TREE_ALBUMS);
-        let mut out: Vec<Album> = tree
-            .iter()
-            .filter_map(|r| r.ok())
-            .filter_map(|(_, v)| dec::<Album>(&v).ok())
-            .collect();
+        let keyed = self.read_list(|v| v.albums());
+        let mut out: Vec<Album> = keyed.into_iter().map(|(_, entry)| entry).collect();
         out.sort_by(|a, b| {
             a.artist
                 .to_lowercase()
@@ -144,8 +127,7 @@ impl Library {
 
     /// The album without its tracks: `album()` reads them all to find its own.
     pub fn album_entry(&self, album_id: &str) -> Option<Album> {
-        let albums = self.tree(TREE_ALBUMS);
-        dec(&albums.get(album_id.as_bytes()).ok()??).ok()
+        self.read(|v| known(v.album(album_id)))
     }
 
     pub fn album(&self, album_id: &str) -> Option<(Album, Vec<Track>)> {
@@ -173,7 +155,8 @@ impl Library {
         t: &Track,
         by_title: &OnceCell<HashMap<String, String>>,
     ) -> Option<String> {
-        self.id_by_key(TREE_ALBUM_BY_KEY, &t.album_key).or_else(|| {
+        let found = self.read(|v| known(v.album_by_key(&t.album_key)));
+        found.map(|a| a.id).or_else(|| {
             let ids = by_title.get_or_init(|| {
                 let mut ids = HashMap::new();
                 for a in self.albums() {
@@ -188,11 +171,8 @@ impl Library {
 
     /// Id of an artist, as `artist()` takes it. Only album artists have one.
     pub fn artist_id_by_name(&self, name: &str) -> Option<String> {
-        self.id_by_key(TREE_ARTIST_BY_KEY, &name.to_lowercase())
-    }
-
-    pub(crate) fn id_by_key(&self, tree: &str, key: &str) -> Option<String> {
-        dec(&self.tree(tree).get(key.as_bytes()).ok()??).ok()
+        let found = self.read(|v| known(v.artist_by_key(&name.to_lowercase())));
+        found.map(|a| a.id)
     }
 
     pub fn artists(&self) -> Vec<Artist> {
@@ -209,12 +189,8 @@ impl Library {
                 return v.clone();
             }
         }
-        let tree = self.tree(TREE_ARTISTS);
-        let mut out: Vec<Artist> = tree
-            .iter()
-            .filter_map(|r| r.ok())
-            .filter_map(|(_, v)| dec::<Artist>(&v).ok())
-            .collect();
+        let keyed = self.read_list(|v| v.artists());
+        let mut out: Vec<Artist> = keyed.into_iter().map(|(_, entry)| entry).collect();
         out.sort_by_key(|a| a.name.to_lowercase());
         let arc = Arc::new(out);
         self.memo.lock_or_recover().artists = Some((std::time::Instant::now(), arc.clone()));
@@ -243,8 +219,7 @@ impl Library {
     }
 
     pub fn artist(&self, artist_id: &str) -> Option<(Artist, Vec<Album>)> {
-        let artists = self.tree(TREE_ARTISTS);
-        let artist: Artist = dec(&artists.get(artist_id.as_bytes()).ok()??).ok()?;
+        let artist = self.read(|v| known(v.artist(artist_id)))?;
         let albums = self
             .albums()
             .into_iter()
@@ -423,7 +398,6 @@ pub(crate) fn genre_tags(t: &Track) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::enc;
     use auris_sources::SourcesManager;
 
     fn track(album: &str) -> Track {
@@ -462,13 +436,7 @@ mod tests {
                 copyright: None,
             };
             let key = format!("alpha|{}", title.to_lowercase());
-            let id = id.to_string();
-            lib.tree(TREE_ALBUMS)
-                .insert(id.as_bytes(), enc(&album).unwrap())
-                .unwrap();
-            lib.tree(TREE_ALBUM_BY_KEY)
-                .insert(key.as_bytes(), enc(&id).unwrap())
-                .unwrap();
+            lib.change(|c| Ok(c.put_album(&key, &album)?)).unwrap();
             lib.upsert_track(&track(title)).unwrap();
         }
 

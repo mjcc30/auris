@@ -2,28 +2,30 @@
 //! files, so that they show at once; `regroup` then makes them match the tracks,
 //! also those that were played before the scan or whose tags changed (#939).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use auris_core::{
-    Album, Artist, Favorites, MutexExt, Pins, Result, ShareKind, ShareLink, Track, contain,
+    Album, Artist, AurisError, FavKind, MutexExt, PinKind, Result, ShareKind, Track, contain,
 };
-use sled::Batch;
+use auris_store::{Change, Store, View};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
+use crate::Memos;
 use crate::covers::CoverStore;
-use crate::disk::Tree;
 use crate::index::{album_key_of, merge_album_credits};
-use crate::migrate::{COPY_FREE_BYTES, room};
 use crate::relink::groups_without_tracks;
-use crate::{
-    Memos, TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_FAVS, TREE_PINS,
-    TREE_RATINGS, TREE_RESTORED, TREE_SHARES, TREE_TRACKS, dec, enc, se,
-};
+use crate::store::change;
+
+/// Free disk space without which a start repairs nothing: a library of 16,000
+/// tracks fits in it several times.
+const REPAIR_FREE_BYTES: u64 = 512_000_000;
 
 /// Repairs the entries of an existing library in the background: a scan can
 /// take hours on a NAS, and the first answer must not wait.
 pub(crate) fn spawn(covers: &Arc<CoverStore>, memo: &Arc<Mutex<Memos>>) -> Result<()> {
-    if covers.db.open_tree(TREE_TRACKS).map_err(se)?.is_empty() {
+    if covers.store.long_view()?.track_count()? == 0 {
         return Ok(());
     }
     let (covers, memo) = (Arc::downgrade(covers), memo.clone());
@@ -32,7 +34,7 @@ pub(crate) fn spawn(covers: &Arc<CoverStore>, memo: &Arc<Mutex<Memos>>) -> Resul
             return;
         };
         // runs at each start: a panic that stopped Auris would come back (#1129)
-        match contain(|| regroup(&covers, COPY_FREE_BYTES)).unwrap_or_else(Err) {
+        match contain(|| regroup(&*covers.store, REPAIR_FREE_BYTES)).unwrap_or_else(Err) {
             Ok(0) => {}
             Ok(changes) => {
                 *memo.lock_or_recover() = Memos::default();
@@ -46,234 +48,270 @@ pub(crate) fn spawn(covers: &Arc<CoverStore>, memo: &Arc<Mutex<Memos>>) -> Resul
 
 /// Makes the album and artist entries match the tracks, and returns how many
 /// records changed. Writes nothing if they match already, or if the disk has
-/// less than `needed` free bytes: one write can destroy the index of a full
-/// disk (#956).
-pub(crate) fn regroup(store: &CoverStore, needed: u64) -> Result<usize> {
-    let _grouping = store.grouping.lock_or_recover();
-    let mut tracks = Vec::new();
-    for entry in &store.db.open_tree(TREE_TRACKS).map_err(se)? {
-        // not skipped: a disk that does not answer must not remove albums
-        let (_, v) = entry.map_err(se)?;
-        if let Ok(mut t) = dec::<Track>(&v) {
-            t.lyrics = None;
-            tracks.push(t);
+/// less than `needed` free bytes.
+pub(crate) fn regroup(store: &dyn Store, needed: u64) -> Result<usize> {
+    // first without a change: the others would wait for it, often for nothing
+    let plan = Plan::of(&*store.long_view()?)?;
+    if plan.count() == 0 {
+        return Ok(0);
+    }
+    drop(plan);
+    store.check_room(needed)?;
+    change(store, regroup_in)
+}
+
+/// `regroup`, as a part of a change.
+pub(crate) fn regroup_in(c: &mut dyn Change) -> Result<usize> {
+    let plan = Plan::of(c)?;
+    let followed = follow(c, &plan.albums.moved)?;
+    for id in &plan.albums.removed {
+        c.remove_album(id)?;
+    }
+    for (key, album) in &plan.albums.put {
+        c.put_album(key, album)?;
+    }
+    for id in &plan.artists.removed {
+        c.remove_artist(id)?;
+    }
+    for (key, artist) in &plan.artists.put {
+        c.put_artist(key, artist)?;
+    }
+    for id in &plan.no_longer {
+        c.set_restored(id, false)?;
+    }
+    Ok(followed + plan.count())
+}
+
+/// Tracks by album key or by artist key.
+type Groups<'a> = HashMap<&'a str, Vec<&'a Track>>;
+/// Id of a removed entry -> id of the one that has its tracks now.
+type Moved = BTreeMap<String, String>;
+
+/// What to write so that the entries match the tracks.
+#[derive(Default)]
+struct Plan {
+    albums: Entries<Album>,
+    artists: Entries<Artist>,
+    /// Restored entries that have their music again, or that nothing names.
+    no_longer: Vec<String>,
+}
+
+struct Entries<T> {
+    /// By key.
+    put: Vec<(String, T)>,
+    removed: Vec<String>,
+    moved: Moved,
+    /// Entries and keys that change.
+    count: usize,
+}
+
+impl<T> Default for Entries<T> {
+    fn default() -> Self {
+        Entries {
+            put: Vec::new(),
+            removed: Vec::new(),
+            moved: Moved::new(),
+            count: 0,
         }
     }
-    tracks.sort_unstable_by(|a, b| {
-        (a.disc_number, a.track_number, &a.uri).cmp(&(b.disc_number, b.track_number, &b.uri))
-    });
+}
 
-    let mut albums: Groups = HashMap::new();
-    let mut artists: Groups = HashMap::new();
-    for t in &tracks {
-        albums.entry(&t.album_key).or_default().push(t);
-        artists.entry(&t.artist_key).or_default().push(t);
+impl Plan {
+    fn of(view: &dyn View) -> Result<Plan> {
+        let mut tracks = Vec::new();
+        view.each_track(&mut |mut t| {
+            t.lyrics = None;
+            tracks.push(t);
+        })?;
+        tracks.sort_unstable_by(|a, b| {
+            (a.disc_number, a.track_number, &a.uri).cmp(&(b.disc_number, b.track_number, &b.uri))
+        });
+        let mut albums: Groups = HashMap::new();
+        let mut artists: Groups = HashMap::new();
+        for t in &tracks {
+            albums.entry(&t.album_key).or_default().push(t);
+            artists.entry(&t.artist_key).or_default().push(t);
+        }
+        let (restored, no_longer) = groups_without_tracks(view, |album, artist| {
+            album.is_some_and(|a| albums.contains_key(&a.key()[..]))
+                || artist.is_some_and(|a| artists.contains_key(&a.key()[..]))
+        })?;
+        // not for a damaged entry: it is made again from its tracks
+        if view.damaged() > 0 {
+            let damaged = view.damaged();
+            tracing::warn!("library: albums left as they are, {damaged} records are damaged");
+            return Ok(Plan::default());
+        }
+        Ok(Plan {
+            albums: plan(view.albums()?, &albums, &restored, album_of)?,
+            artists: plan(view.artists()?, &artists, &restored, artist_of)?,
+            no_longer,
+        })
     }
-    let artist_key = |a: &Artist| a.name.to_lowercase();
-    let (restored, no_longer) = groups_without_tracks(store, |album, artist| {
-        album.is_some_and(|a| albums.contains_key(&album_key_of(a)[..]))
-            || artist.is_some_and(|a| artists.contains_key(&artist_key(a)[..]))
-    })?;
-    let ([album_entries, album_keys], moved) = plan(
-        store,
-        [TREE_ALBUMS, TREE_ALBUM_BY_KEY],
-        &albums,
-        &restored,
-        |old, on| {
-            let a = album_of(old, on);
-            (a.id.clone(), a)
-        },
-        album_key_of,
-    )?;
-    // the key of an artist never changed: none is replaced by another
-    let ([artist_entries, artist_keys], _) = plan(
-        store,
-        [TREE_ARTISTS, TREE_ARTIST_BY_KEY],
-        &artists,
-        &restored,
-        |old, by| {
-            let a = artist_of(old, by);
-            (a.id.clone(), a)
-        },
-        artist_key,
-    )?;
-    let mut found = Changes {
-        tree: store.db.open_tree(TREE_RESTORED).map_err(se)?,
-        batch: Batch::default(),
-        count: no_longer.len(),
-    };
-    no_longer
-        .iter()
-        .for_each(|id| found.batch.remove(id.as_bytes()));
 
-    let _keeping = store.keeping.lock_or_recover();
-    let changes = [
-        // first: once an entry is gone, nothing tells which one replaced it
-        rewrite(store, TREE_FAVS, |f: &mut Favorites| {
-            follow(&mut f.albums, &moved)
-        })?,
-        rewrite(store, TREE_PINS, |p: &mut Pins| {
-            follow(&mut p.albums, &moved)
-        })?,
-        rewrite(store, TREE_SHARES, |s: &mut ShareLink| {
-            let new = moved.get(&s.id).filter(|_| s.kind == ShareKind::Album);
-            new.map(|id| s.id.clone_from(id)).is_some()
-        })?,
-        rekey(store, TREE_RATINGS, &moved)?,
-        album_entries,
-        album_keys,
-        artist_entries,
-        artist_keys,
-        found,
-    ];
-    let count = changes.iter().map(|c| c.count).sum();
-    if count > 0 {
-        room(store.db.free_bytes(), needed)?;
-        for c in changes {
-            c.tree.apply_batch(c.batch).map_err(se)?;
+    fn count(&self) -> usize {
+        self.albums.count + self.artists.count + self.no_longer.len()
+    }
+}
+
+trait Entry: Clone + Serialize + DeserializeOwned {
+    fn id(&self) -> &str;
+    /// The one Auris gives it today: it can be stored under an older one.
+    fn key(&self) -> String;
+}
+
+impl Entry for Album {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn key(&self) -> String {
+        album_key_of(self)
+    }
+}
+
+impl Entry for Artist {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn key(&self) -> String {
+        self.name.to_lowercase()
+    }
+}
+
+/// What to write so that there is one entry per group. `make` gives the entry of
+/// a group from the stored one. The entries `restored` stay, though no track has
+/// their key.
+fn plan<T: Entry>(
+    mut stored: Vec<(String, T)>,
+    groups: &Groups,
+    restored: &HashSet<String>,
+    make: impl Fn(Option<T>, &[&Track]) -> T,
+) -> Result<Entries<T>> {
+    // an entry without a key comes under its own id: last, for what the others leave
+    let has_key = |key: &str, entry: &T| key != entry.id();
+    stored.sort_by(|(a, x), (b, y)| (!has_key(a, x), a).cmp(&(!has_key(b, y), b)));
+    // an entry whose key no track has any more can be the one of a group under
+    // the key of an older Auris (#559)
+    let (mut own, mut left) = (HashMap::new(), HashMap::new());
+    let mut ids: HashMap<String, String> = HashMap::new();
+    for (key, old) in &stored {
+        if restored.contains(old.id()) {
+            ids.insert(key.clone(), old.id().into());
+        } else if groups.contains_key(&key[..]) {
+            own.insert(&key[..], (key, old));
+        } else {
+            left.entry(old.key()).or_insert((key, old));
+        }
+    }
+    let mut entries = Entries::default();
+    let mut kept: HashSet<String> = restored.clone();
+    for (key, tracks) in groups {
+        let old = own.remove(key).or_else(|| left.remove(*key));
+        let new = make(old.map(|(_, old)| old.clone()), tracks);
+        let count = match old {
+            None => 2,
+            Some((old_key, old)) => {
+                let moved = match old_key == key {
+                    true => 0,
+                    false => 1 + usize::from(has_key(old_key, old)),
+                };
+                moved + usize::from(!same(old, &new)?)
+            }
+        };
+        ids.insert(key.to_string(), new.id().into());
+        kept.insert(new.id().into());
+        if count > 0 {
+            entries.put.push((key.to_string(), new));
+        }
+        entries.count += count;
+    }
+    for (key, old) in &stored {
+        if kept.contains(old.id()) {
+            continue;
+        }
+        entries.count += 1 + usize::from(has_key(key, old));
+        entries.removed.push(old.id().into());
+        if let Some(new) = ids.get(&old.key()) {
+            entries.moved.insert(old.id().into(), new.clone());
+        }
+    }
+    Ok(entries)
+}
+
+/// Whether `new` would be stored as what `old` was read from. A length in seconds
+/// is not always read back to its last digit.
+fn same<T: Entry>(old: &T, new: &T) -> Result<bool> {
+    let json = |entry: &T| serde_json::to_vec(entry);
+    let read = || {
+        let new: T = serde_json::from_slice(&json(new)?)?;
+        Ok::<_, serde_json::Error>(json(old)? == json(&new)?)
+    };
+    read().map_err(|e| AurisError::Storage(e.to_string()))
+}
+
+/// What the user has on an entry goes to the one that has its tracks now.
+/// Returns how many records changed.
+fn follow(c: &mut dyn Change, moved: &Moved) -> Result<usize> {
+    if moved.is_empty() {
+        return Ok(0);
+    }
+    let mut count = 0;
+    let favorites = c.favorites()?.albums;
+    if let Some(new) = renamed(&favorites, moved) {
+        // all of them: each keeps its place
+        for id in &favorites {
+            c.set_favorite(FavKind::Album, id, false)?;
+        }
+        for id in &new {
+            c.set_favorite(FavKind::Album, id, true)?;
+        }
+        count += 1;
+    }
+    let pins = c.pins()?.albums;
+    if let Some(new) = renamed(&pins, moved) {
+        for id in &pins {
+            c.set_pin(PinKind::Album, id, false)?;
+        }
+        for id in &new {
+            c.set_pin(PinKind::Album, id, true)?;
+        }
+        count += 1;
+    }
+    for mut share in c.shares()? {
+        if let Some(new) = moved.get(&share.id)
+            && share.kind == ShareKind::Album
+        {
+            share.id.clone_from(new);
+            c.put_share(&share)?;
+            count += 1;
+        }
+    }
+    let mut ratings = c.ratings()?;
+    for (old, new) in moved {
+        if let Some(rating) = ratings.remove(old) {
+            // the one the new id already has wins
+            if !ratings.contains_key(new) {
+                c.set_rating(new, rating)?;
+                ratings.insert(new.clone(), rating);
+            }
+            c.set_rating(old, 0)?;
+            count += 1;
         }
     }
     Ok(count)
 }
 
-/// Tracks by album key or by artist key.
-type Groups<'a> = HashMap<&'a str, Vec<&'a Track>>;
-
-struct Changes {
-    tree: Tree,
-    batch: Batch,
-    count: usize,
-}
-
-/// Id of a removed entry -> id of the one that has its tracks now.
-type Moved = HashMap<String, String>;
-
-/// Replaces the ids of `moved` in a list, each kept once. False if none is there.
-fn follow(ids: &mut Vec<String>, moved: &Moved) -> bool {
+/// The list with the ids of `moved` replaced, each kept once. `None` if it has
+/// none of them.
+fn renamed(ids: &[String], moved: &Moved) -> Option<Vec<String>> {
     if !ids.iter().any(|id| moved.contains_key(id)) {
-        return false;
+        return None;
     }
     let mut seen = HashSet::new();
-    *ids = std::mem::take(ids)
-        .into_iter()
-        .map(|id| moved.get(&id).cloned().unwrap_or(id))
-        .filter(|id| seen.insert(id.clone()))
-        .collect();
-    true
-}
-
-/// What to write for a tree whose keys are ids, to move the records of `moved`
-/// ids; the record the new id already has wins.
-fn rekey(store: &CoverStore, tree: &str, moved: &Moved) -> Result<Changes> {
-    let tree = store.db.open_tree(tree).map_err(se)?;
-    let (mut batch, mut count) = (Batch::default(), 0);
-    let mut taken = HashSet::new();
-    for (old, new) in moved {
-        let Some(record) = tree.get(old).map_err(se)? else {
-            continue;
-        };
-        if !tree.contains_key(new).map_err(se)? && taken.insert(new) {
-            batch.insert(new.as_bytes(), record);
-        }
-        batch.remove(old.as_bytes());
-        count += 1;
-    }
-    Ok(Changes { tree, batch, count })
-}
-
-/// What to write for the records of a tree that `edit` changes.
-fn rewrite<T: serde::Serialize + serde::de::DeserializeOwned>(
-    store: &CoverStore,
-    tree: &str,
-    edit: impl Fn(&mut T) -> bool,
-) -> Result<Changes> {
-    let tree = store.db.open_tree(tree).map_err(se)?;
-    let (mut batch, mut count) = (Batch::default(), 0);
-    for entry in &tree {
-        let (key, v) = entry.map_err(se)?;
-        if let Ok(mut record) = dec::<T>(&v)
-            && edit(&mut record)
-        {
-            batch.insert(key, enc(&record)?);
-            count += 1;
-        }
-    }
-    Ok(Changes { tree, batch, count })
-}
-
-/// What to write so that the first tree has one entry per group, and the second
-/// one its id by key. `make` gives the entry of a group from the stored one. The
-/// entries `restored` stay, though no track has their key.
-fn plan<T: serde::Serialize + serde::de::DeserializeOwned>(
-    store: &CoverStore,
-    trees: [&str; 2],
-    groups: &Groups,
-    restored: &HashSet<String>,
-    make: impl Fn(Option<T>, &[&Track]) -> (String, T),
-    key_of: impl Fn(&T) -> String,
-) -> Result<([Changes; 2], Moved)> {
-    let [by_id, by_key] = trees.map(|t| store.db.open_tree(t).map_err(se));
-    let (by_id, by_key) = (by_id?, by_key?);
-    // an entry whose key no track has any more can be the one of a group under
-    // the key of an older Auris (#559)
-    let (mut own, mut left) = (HashMap::new(), HashMap::new());
-    let (mut entries, mut ids) = (HashMap::new(), HashMap::new());
-    for entry in &by_key {
-        let (key, id) = entry.map_err(se)?;
-        let Some(v) = by_id.get(dec::<String>(&id)?).map_err(se)? else {
-            continue;
-        };
-        let Ok(old) = dec::<T>(&v) else { continue };
-        if restored.contains(&dec::<String>(&id)?) {
-            ids.insert(key.to_vec(), id.to_vec());
-            entries.insert(dec::<String>(&id)?.into_bytes(), v.to_vec());
-            continue;
-        }
-        let key = String::from_utf8_lossy(&key).into_owned();
-        if groups.contains_key(&key[..]) {
-            own.insert(key, old);
-        } else {
-            left.entry(key_of(&old)).or_insert(old);
-        }
-    }
-    for (key, tracks) in groups {
-        let old = own.remove(*key).or_else(|| left.remove(*key));
-        let (id, new) = make(old, tracks);
-        ids.insert(key.as_bytes().to_vec(), enc(&id)?);
-        entries.insert(id.into_bytes(), enc(&new)?);
-    }
-    let mut moved = Moved::new();
-    for entry in &by_id {
-        let (id, v) = entry.map_err(se)?;
-        if entries.contains_key(&id[..]) {
-            continue;
-        }
-        if let Ok(old) = dec::<T>(&v)
-            && let Some(new) = ids.get(key_of(&old).as_bytes())
-        {
-            moved.insert(String::from_utf8_lossy(&id).into_owned(), dec(new)?);
-        }
-    }
-    Ok(([changes(by_id, entries)?, changes(by_key, ids)?], moved))
-}
-
-/// What to write so that `tree` holds `wanted` and nothing else.
-fn changes(tree: Tree, mut wanted: HashMap<Vec<u8>, Vec<u8>>) -> Result<Changes> {
-    let (mut batch, mut count) = (Batch::default(), 0);
-    for entry in &tree {
-        let (key, value) = entry.map_err(se)?;
-        match wanted.remove(&key[..]) {
-            Some(new) if value == new => continue,
-            Some(new) => batch.insert(key, new),
-            None => batch.remove(key),
-        }
-        count += 1;
-    }
-    count += wanted.len();
-    for (key, new) in wanted {
-        batch.insert(key, new);
-    }
-    Ok(Changes { tree, batch, count })
+    let new = ids.iter().map(|id| moved.get(id).unwrap_or(id).clone());
+    Some(new.filter(|id| seen.insert(id.clone())).collect())
 }
 
 fn album_of(old: Option<Album>, tracks: &[&Track]) -> Album {

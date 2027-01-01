@@ -5,7 +5,7 @@
 //! its tags (see `same_music`). An album or an artist is found by its id, then by
 //! its key. One that is not found keeps its id and its record in the index: a
 //! later scan that meets its address or its key gives it its music back. Until
-//! then its id is in `TREE_RESTORED`, for two reasons: `regroup` must not remove
+//! then it is marked as restored, for two reasons: `regroup` must not remove
 //! an album that has no track yet, and the end of a scan looks for the tracks
 //! that are elsewhere now.
 
@@ -13,15 +13,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use auris_core::{Album, Artist, AudioFormat, MutexExt, Result, Track, UserData, is_audio_file};
 use auris_sources::{SourcesManager, parse_src_uri};
+use auris_store::View;
 
 use crate::covers::CoverStore;
-use crate::disk::{Index, Records};
-use crate::index::extension_of;
-use crate::user_data::{hold, read, replace_all};
-use crate::{
-    TREE_ALBUM_BY_KEY, TREE_ALBUMS, TREE_ARTIST_BY_KEY, TREE_ARTISTS, TREE_BY_URI, TREE_RESTORED,
-    TREE_TRACKS, TREE_UNREAD, dec, se,
-};
+use crate::probe::extension_of;
+use crate::store::known;
 
 /// How much the length of the same file can differ between two versions of Auris.
 const SAME_SECONDS: f64 = 2.0;
@@ -38,22 +34,21 @@ pub(crate) struct Answers {
 
 impl Answers {
     /// The files of `source` were read to the last one.
-    pub(crate) fn add(&mut self, db: &Index, source: &str) -> Result<()> {
+    pub(crate) fn add(&mut self, store: &CoverStore, source: &str) -> Result<()> {
         self.sources.insert(source.into());
         let mut unread = self.unread.iter().filter_map(|uri| parse_src_uri(uri));
-        if !unread.any(|(id, _)| id == source) {
-            let tree = db.open_tree(TREE_UNREAD).map_err(se)?;
-            tree.remove(source).map_err(se)?;
+        if unread.any(|(id, _)| id == source) {
+            return Ok(());
         }
-        Ok(())
+        store.change(|c| Ok(c.set_unread_source(source, false)?))
     }
 }
 
 /// A scan of `source` begins. The mark stays if it does not end, or not well: a
 /// restore that comes during it, or later, must not take its files for gone.
-pub(crate) fn begins(db: &Index, source: &str) {
-    let tree = db.open_tree(TREE_UNREAD);
-    if let Err(e) = tree.and_then(|tree| tree.insert(source, Vec::new())) {
+pub(crate) fn begins(store: &CoverStore, source: &str) {
+    let marked: Result<()> = store.change(|c| Ok(c.set_unread_source(source, true)?));
+    if let Err(e) = marked {
         tracing::warn!("scan {source}: {e}");
     }
 }
@@ -68,66 +63,37 @@ pub(crate) fn is_file(sources: &SourcesManager, t: &Track) -> bool {
     }
 }
 
-/// Ids of the restored records whose music no scan has found yet.
-pub(crate) fn waiting_ids(store: &CoverStore) -> Result<HashSet<String>> {
-    keys(store, TREE_RESTORED)
-}
-
-fn keys(store: &CoverStore, tree: &str) -> Result<HashSet<String>> {
-    let tree = store.db.open_tree(tree).map_err(se)?;
-    let id = |key: sled::Result<sled::IVec>| {
-        let key = key.map_err(se)?;
-        Ok(String::from_utf8_lossy(&key).into_owned())
-    };
-    tree.iter().keys().map(id).collect()
-}
-
-/// A scan has read the file of this track.
-pub(crate) fn found(db: &Index, track_id: &str) -> Result<()> {
-    let tree = db.open_tree(TREE_RESTORED).map_err(se)?;
-    if tree.contains_key(track_id).map_err(se)? {
-        tree.remove(track_id).map_err(se)?;
-    }
-    Ok(())
-}
-
 /// Gives the user data of a backup the ids of this library, and leaves in it only
 /// the records this library does not have. `next` are the sources declared from the
 /// next start on.
 pub(crate) fn link(
-    store: &CoverStore,
+    view: &dyn View,
     sources: &SourcesManager,
     next: &HashSet<String>,
     mut data: UserData,
 ) -> Result<UserData> {
-    let id_by_key = |tree: &str, key: &str| -> Result<Option<String>> {
-        let tree = store.db.open_tree(tree).map_err(se)?;
-        let id = tree.get(key).map_err(se)?;
-        id.map(|id| dec(&id)).transpose()
-    };
-    let known = |tree: &str, id: &str| -> Result<bool> {
-        let tree = store.db.open_tree(tree).map_err(se)?;
-        tree.contains_key(id).map_err(se)
-    };
+    let has_track = |id: &str| known(view.track(id)).map(|t| t.is_some());
     let mut ids = HashMap::new();
     let mut lost = Vec::new();
     for t in &data.tracks {
-        if known(TREE_TRACKS, &t.id)? {
+        if has_track(&t.id)? {
             continue;
         }
-        match id_by_key(TREE_BY_URI, &t.uri)? {
-            Some(id) => drop(ids.insert(t.id.clone(), id)),
+        match known(view.track_id(&t.uri))? {
+            // its own record, damaged: that of the backup replaces it
+            Some(here) if here == t.id => {}
+            Some(here) => drop(ids.insert(t.id.clone(), here)),
             None if is_file(sources, t) => lost.push(t),
             None => {}
         }
     }
-    ids.extend(by_tags(store, sources, next, &lost, None)?);
+    ids.extend(by_tags(view, sources, next, &lost, None)?);
     // a radio gets a new record each time it is played: one address, one record
     let mut one_id: HashMap<&str, String> = HashMap::new();
     let mut new = Vec::new();
     for t in &data.tracks {
         match ids.get(&t.id) {
-            None if !known(TREE_TRACKS, &t.id)? => new.push(t),
+            None if !has_track(&t.id)? => new.push(t),
             id => drop(one_id.insert(&t.uri, id.unwrap_or(&t.id).clone())),
         }
     }
@@ -137,30 +103,41 @@ pub(crate) fn link(
             ids.insert(t.id.clone(), id.clone());
         }
     }
-    follow_choices(store, &mut data.match_choices, &data.tracks, &ids)?;
-    let albums: Vec<_> = data.albums.iter().map(|(key, a)| (key, &a.id)).collect();
-    let artists: Vec<_> = data.artists.iter().map(|(key, a)| (key, &a.id)).collect();
-    for (records, by_id, by_key) in [
-        (albums, TREE_ALBUMS, TREE_ALBUM_BY_KEY),
-        (artists, TREE_ARTISTS, TREE_ARTIST_BY_KEY),
-    ] {
-        let mut one_id = HashMap::new();
-        for (key, id) in records {
-            if known(by_id, id)? {
-                continue;
-            }
-            let here = id_by_key(by_key, key)?;
-            let here = here.unwrap_or_else(|| one_id.entry(key).or_insert(id).to_string());
-            if here != *id {
-                ids.insert(id.clone(), here);
-            }
+    follow_choices(view, &mut data.match_choices, &data.tracks, &ids)?;
+    let has_album = |id: &str| known(view.album(id)).map(|a| a.is_some());
+    let has_artist = |id: &str| known(view.artist(id)).map(|a| a.is_some());
+    let mut one_id = HashMap::new();
+    for (key, a) in &data.albums {
+        if has_album(&a.id)? {
+            continue;
+        }
+        let here = known(view.album_by_key(key))?.map(|a| a.id);
+        let here = here.unwrap_or_else(|| one_id.entry(key).or_insert(&a.id).to_string());
+        if here != a.id {
+            ids.insert(a.id.clone(), here);
+        }
+    }
+    let mut one_id = HashMap::new();
+    for (key, a) in &data.artists {
+        if has_artist(&a.id)? {
+            continue;
+        }
+        let here = known(view.artist_by_key(key))?.map(|a| a.id);
+        let here = here.unwrap_or_else(|| one_id.entry(key).or_insert(&a.id).to_string());
+        if here != a.id {
+            ids.insert(a.id.clone(), here);
         }
     }
 
-    let new = |tree: &str, id: &str| Ok(!ids.contains_key(id) && !known(tree, id)?);
-    data.tracks = keep(data.tracks, |t| new(TREE_TRACKS, &t.id))?;
-    data.albums = keep(data.albums, |(_, a)| new(TREE_ALBUMS, &a.id))?;
-    data.artists = keep(data.artists, |(_, a)| new(TREE_ARTISTS, &a.id))?;
+    data.tracks = keep(data.tracks, |t| {
+        Ok(!ids.contains_key(&t.id) && !has_track(&t.id)?)
+    })?;
+    data.albums = keep(data.albums, |(_, a)| {
+        Ok(!ids.contains_key(&a.id) && !has_album(&a.id)?)
+    })?;
+    data.artists = keep(data.artists, |(_, a)| {
+        Ok(!ids.contains_key(&a.id) && !has_artist(&a.id)?)
+    })?;
     // the Auris of the backup can have had other keys (#559)
     data.tracks.iter_mut().for_each(Track::finalize_keys);
     let covers = data.albums.iter_mut().map(|(_, a)| &mut a.cover_track_id);
@@ -186,19 +163,18 @@ fn keep<T>(records: Vec<T>, wanted: impl Fn(&T) -> Result<bool>) -> Result<Vec<T
 /// The copies chosen for Spotify tracks are named by address: that of a file which
 /// has a new id is the address of this id.
 fn follow_choices(
-    store: &CoverStore,
+    view: &dyn View,
     choices: &mut BTreeMap<String, String>,
     tracks: &[Track],
     ids: &HashMap<String, String>,
 ) -> Result<()> {
     let new_id = |t: &'_ Track| Some((t.uri.clone(), ids.get(&t.id)?));
     let new_ids: HashMap<String, &String> = tracks.iter().filter_map(new_id).collect();
-    let tree = store.db.open_tree(TREE_TRACKS).map_err(se)?;
     for uri in choices.values_mut() {
         if let Some(id) = new_ids.get(uri)
-            && let Some(record) = tree.get(id).map_err(se)?
+            && let Some(t) = known(view.track(id))?
         {
-            *uri = dec::<Track>(&record)?.uri;
+            *uri = t.uri;
         }
     }
     Ok(())
@@ -212,40 +188,39 @@ pub(crate) fn link_waiting(
     sources: &SourcesManager,
     scan: &Answers,
 ) -> Result<()> {
-    let _grouping = store.grouping.lock_or_recover();
-    let waiting = waiting_ids(store)?;
-    if waiting.is_empty() {
+    if store.store.view()?.restored()?.is_empty() {
         return Ok(());
     }
-    let tree = store.db.open_tree(TREE_TRACKS).map_err(se)?;
-    let mut lost = Vec::new();
-    for id in &waiting {
-        let record = tree.get(id).map_err(se)?;
-        lost.extend(record.and_then(|v| dec::<Track>(&v).ok()));
-    }
-    let all: Vec<_> = lost.iter().collect();
     let next = store.next_sources.lock_or_recover();
-    let ids = by_tags(store, sources, &next, &all, Some(scan))?;
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let mut gone = Records::new();
-    for t in lost.iter().filter(|t| ids.contains_key(&t.id)) {
-        for (tree, key) in [
-            (TREE_TRACKS, &t.id),
-            (TREE_BY_URI, &t.uri),
-            (TREE_RESTORED, &t.id),
-        ] {
-            let records = gone.entry(tree).or_default();
-            records.push((key.clone().into_bytes(), None));
+    store.change(|c| {
+        let mut lost = Vec::new();
+        for id in c.restored()? {
+            lost.extend(known(c.track(&id))?);
         }
-    }
-    let _user_data = hold(store);
-    let mut data = read(store)?;
-    follow_choices(store, &mut data.match_choices, &lost, &ids)?;
-    data.rename_ids(&ids);
-    tracing::info!("library: {} restored tracks found elsewhere", ids.len());
-    replace_all(store, &data, gone)
+        let all: Vec<_> = lost.iter().collect();
+        let ids = by_tags(c, sources, &next, &all, Some(scan))?;
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let damaged = c.damaged();
+        let mut data = c.user_data()?;
+        if c.damaged() > damaged {
+            // `replace_all` would remove what could not be read
+            tracing::warn!("library: restored tracks not linked, some user data is damaged");
+            return Ok(());
+        }
+        // their records are in the index, or leave it just below
+        (data.tracks, data.albums, data.artists) = Default::default();
+        follow_choices(c, &mut data.match_choices, &lost, &ids)?;
+        data.rename_ids(&ids);
+        for id in ids.keys() {
+            c.remove_track(id)?;
+            c.set_restored(id, false)?;
+        }
+        c.replace_all(&data)?;
+        tracing::info!("library: {} restored tracks found elsewhere", ids.len());
+        Ok(())
+    })
 }
 
 /// New id of the `lost` tracks that have the same music as a track of the index.
@@ -255,7 +230,7 @@ pub(crate) fn link_waiting(
 /// Without a `scan` to tell, a source with a file in the index has answered,
 /// unless its last scan has not read everything.
 fn by_tags(
-    store: &CoverStore,
+    view: &dyn View,
     sources: &SourcesManager,
     next: &HashSet<String>,
     lost: &[&Track],
@@ -269,17 +244,13 @@ fn by_tags(
     if lost.is_empty() {
         return Ok(HashMap::new());
     }
-    let waiting = waiting_ids(store)?;
+    let waiting = view.restored()?;
     let wanted: HashSet<_> = lost.iter().map(|t| tags(t)).collect();
     let mut index = Vec::new();
     let mut indexed = Answers::default();
-    for entry in &store.db.open_tree(TREE_TRACKS).map_err(se)? {
-        let (_, v) = entry.map_err(se)?;
-        let Ok(t) = dec::<Track>(&v) else {
-            continue;
-        };
+    view.each_track(&mut |t| {
         if waiting.contains(&t.id) || !is_file(sources, &t) {
-            continue;
+            return;
         }
         if !indexed.sources.contains(&t.source_id) {
             indexed.sources.insert(t.source_id.clone());
@@ -287,8 +258,8 @@ fn by_tags(
         if wanted.contains(&tags(&t)) {
             index.push(t);
         }
-    }
-    for source in keys(store, TREE_UNREAD)? {
+    })?;
+    for source in view.unread_sources()? {
         indexed.sources.remove(&source);
     }
     let Answers {
@@ -374,23 +345,19 @@ fn same_format(a: &Track, b: &Track) -> bool {
 /// Restored albums and artists to keep though they have no track: those the user
 /// data still names. Then the ones that no longer wait.
 pub(crate) fn groups_without_tracks(
-    store: &CoverStore,
+    view: &dyn View,
     has_tracks: impl Fn(Option<&Album>, Option<&Artist>) -> bool,
 ) -> Result<(HashSet<String>, Vec<String>)> {
-    let waiting = waiting_ids(store)?;
+    let waiting = view.restored()?;
     if waiting.is_empty() {
         return Ok(Default::default());
     }
-    let [albums, artists] = [TREE_ALBUMS, TREE_ARTISTS].map(|t| store.db.open_tree(t).map_err(se));
-    let (albums, artists) = (albums?, artists?);
-    let data = read(store)?;
+    let data = view.user_data()?;
     let named = data.named_ids();
     let (mut kept, mut done) = (HashSet::new(), Vec::new());
     for id in waiting {
-        let album = albums.get(&id).map_err(se)?;
-        let artist = artists.get(&id).map_err(se)?;
-        let album = album.and_then(|v| dec::<Album>(&v).ok());
-        let artist = artist.and_then(|v| dec::<Artist>(&v).ok());
+        let album = known(view.album(&id))?;
+        let artist = known(view.artist(&id))?;
         if album.is_none() && artist.is_none() {
             continue;
         }

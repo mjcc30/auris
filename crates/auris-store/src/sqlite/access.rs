@@ -90,6 +90,20 @@ impl<'a> Access<'a> {
         }
     }
 
+    /// The id of the row whose second column is `key`, without the checksum, which
+    /// is wrong when the record is damaged. The opening has compared both columns
+    /// with their indexes.
+    pub(super) fn id_of(&self, table: &Table, key: &str) -> Result<Option<String>> {
+        let sql = format!("SELECT id FROM {} WHERE {}=?", table.name, table.column(1));
+        let mut query = self.connection.prepare_cached(&sql).map_err(error)?;
+        let mut rows = query.query([key]).map_err(error)?;
+        let Some(row) = rows.next().map_err(error)? else {
+            return Ok(None);
+        };
+        let id = row.get(0).map(Some);
+        id.map_err(|e| StoreError::Damaged(format!("{}: {e}", table.name)))
+    }
+
     /// Every row, in the order of the columns `order` if there are any. Those
     /// that are damaged are left out and counted.
     pub(super) fn each(

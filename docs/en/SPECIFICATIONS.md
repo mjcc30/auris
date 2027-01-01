@@ -35,8 +35,8 @@ crates/auris        CLI (clap) + wiring (config, startup, clean shutdown)
 crates/auris-core   models, errors, events
 crates/auris-sources  backends: local, SMB2/3, HTTP(S) range, UPnP/DLNA
 crates/auris-player   decoding + playback engine + audio output (cpal)
-crates/auris-store    storage port and SQLite adapter (not used yet)
-crates/auris-library  embedded index (sled), scan, search
+crates/auris-store    storage port: sled adapter (in use), SQLite adapter (not yet)
+crates/auris-library  embedded index (through auris-store), scan, search
 crates/auris-web      REST API v1 + WebSocket + embedded UI
 crates/auris-updater  GitHub self-update
 ```

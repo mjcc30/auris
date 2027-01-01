@@ -219,9 +219,9 @@ dependencies = [
  "auris-core",
  "auris-player",
  "auris-sources",
+ "auris-store",
  "chrono",
  "flate2",
- "fs2",
  "futures-util",
  "serde",
  "serde_json",
@@ -302,8 +302,10 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sled",
  "thiserror 2.0.28",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

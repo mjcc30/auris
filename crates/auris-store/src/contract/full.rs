@@ -20,6 +20,14 @@ fn write(c: &mut dyn Change, n: usize) -> Result<()> {
     })
 }
 
+/// A long work can need more room than a change (#956).
+pub(super) fn room(store: &dyn Store) {
+    assert_eq!(store.check_room(0), Ok(()));
+    assert_eq!(store.check_room(1), Ok(()));
+    let refused = store.check_room(u64::MAX / 2);
+    assert!(matches!(refused, Err(StoreError::DiskFull(_))));
+}
+
 /// `store` is on a disk, real or not, that has room for a few MB at most.
 pub(crate) fn full(store: &dyn Store) {
     let mut done = 0;

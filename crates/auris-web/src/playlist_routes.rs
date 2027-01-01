@@ -93,10 +93,8 @@ async fn post_playlist(
         ids
     } else {
         // saving the queue: out-of-scan tracks are indexed there
-        let queue = s.engine.state().queue;
-        for t in queue.iter() {
-            s.library.upsert_track(t)?;
-        }
+        let mut queue = s.engine.state().queue.to_vec();
+        s.library.upsert_tracks(&mut queue)?;
         queue.iter().map(|t| t.id.clone()).collect()
     };
     let p = s.library.create_playlist(&b.name, ids)?;

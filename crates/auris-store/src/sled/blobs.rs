@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use auris_core::{MutexExt, Result};
+use auris_core::MutexExt;
 
 /// Age from which a file found at the start is on disk: every system writes its
 /// files within a minute.
@@ -20,7 +20,7 @@ const SETTLED: Duration = Duration::from_secs(600);
 /// while it is written.
 type Blob = (OsString, u64);
 
-pub(crate) struct Blobs {
+pub(super) struct Blobs {
     index_dir: PathBuf,
     synced: Mutex<HashSet<Blob>>,
 }
@@ -28,7 +28,7 @@ pub(crate) struct Blobs {
 impl Blobs {
     /// `index_dir` is the folder of an open index. A recent file may come from an
     /// Auris killed before its sync: it is left to the first `sync`.
-    pub(crate) fn open(index_dir: &Path) -> Self {
+    pub(super) fn open(index_dir: &Path) -> Self {
         let dir = std::fs::read_dir(index_dir.join("blobs"));
         let settled = dir.into_iter().flatten().flatten().filter_map(|entry| {
             let meta = entry.metadata().ok()?;
@@ -43,7 +43,7 @@ impl Blobs {
 
     /// Puts the main file on disk, then the large records that are not yet.
     /// Returns how many of these it wrote.
-    pub(crate) fn sync(&self) -> Result<usize> {
+    pub(super) fn sync(&self) -> io::Result<usize> {
         sync_file(&self.index_dir.join("db"))?;
         let mut found = HashSet::new();
         let mut written = 0;
@@ -54,7 +54,7 @@ impl Blobs {
                 Ok(meta) => (entry.file_name(), meta.len()),
                 // sled replaced it meanwhile
                 Err(_) if !path.exists() => continue,
-                Err(e) => return Err(e.into()),
+                Err(e) => return Err(e),
             };
             // not locked during a sync: a slow disk would add up the waits
             if !self.synced.lock_or_recover().contains(&blob) {
@@ -82,11 +82,21 @@ mod tests {
     use std::time::SystemTime;
 
     use super::*;
-    use crate::disk::{Index, open_db};
+    use crate::Store;
+    use crate::contract::Folder;
+    use crate::sled::SledStore;
+    use crate::sled::disk::open_db;
+    use crate::sled::pictures::INDEX_DIR;
 
     /// Over a quarter of a segment of sled, so in a file of its own.
-    fn large(byte: u8) -> Vec<u8> {
-        vec![byte; 300_000]
+    fn large(letter: &str) -> String {
+        letter.repeat(300_000)
+    }
+
+    fn save(store: &SledStore, key: &str, text: &str) {
+        let mut c = store.change().unwrap();
+        c.set_bio(key, text).unwrap();
+        c.commit().unwrap();
     }
 
     fn files(index_dir: &Path) -> Vec<PathBuf> {
@@ -101,26 +111,23 @@ mod tests {
 
     #[test]
     fn a_large_record_is_synced_once_1160() {
-        let dir = std::env::temp_dir().join(format!("auris-blobs-{}", uuid::Uuid::new_v4()));
-        let index = Index::new(open_db(&dir).unwrap(), &dir, Box::new(|| None));
-        let tree = index.open_tree("t").unwrap();
-        let blobs = index.blobs();
+        let folder = Folder::new();
+        let dir = folder.0.join(INDEX_DIR);
+        let store = SledStore::on(open_db(&dir).unwrap(), &folder.0, None).unwrap();
+        let blobs = &store.shared.blobs;
 
-        // a change of the user syncs its own large record, and no older one
-        tree.save([("large", Some(large(1)))]).unwrap();
+        // a change syncs its own large record, and no older one
+        save(&store, "large", &large("a"));
         assert!(!files(&dir).is_empty());
         assert_eq!(blobs.sync().unwrap(), 0);
-        tree.save([("small", Some(vec![1]))]).unwrap();
+        save(&store, "small", "b");
         assert_eq!(blobs.sync().unwrap(), 0);
 
-        // one that a scan left pending goes with the next sync
+        // one that sled wrote by itself goes with the next sync
         let known = files(&dir);
-        index
-            .open_tree("scan")
-            .unwrap()
-            .insert("x", large(2))
-            .unwrap();
-        index.flush().unwrap();
+        let other = store.shared.db.open_tree("other").unwrap();
+        other.insert("x", large("c").as_bytes()).unwrap();
+        other.flush().unwrap();
         let new = files(&dir).iter().filter(|f| !known.contains(f)).count();
         assert!(new > 0);
         assert_eq!(blobs.sync().unwrap(), new);
@@ -142,8 +149,5 @@ mod tests {
         std::fs::remove_file(&all[0]).unwrap();
         assert_eq!(blobs.sync().unwrap(), 0);
         assert_eq!(blobs.synced.lock_or_recover().len(), all.len() - 1);
-
-        drop((tree, index));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -25,11 +25,13 @@ A crate of its own, `auris-store`, stands between the library and the database.
 - **One contract suite** runs for every adapter: same answers, kills, full disk,
   damaged file.
 - CI refuses a database engine in any other crate (`auris-cargo-workspace`
-  projection). `auris-library` keeps `sled` until its code moves behind the port.
+  projection).
 
-The first adapter is SQLite, one file `library.sqlite`: write-ahead log synced at
-each commit, one connection that writes and two that read, a checksum on each row,
-a full check at the opening, and a lock file against a second Auris.
+Auris uses the `sled` adapter, on the same folders as before, until its data is
+converted. The one that replaces it is SQLite, one file `library.sqlite`:
+write-ahead log synced at each commit, one connection that writes and two that
+read, a checksum on each row, a full check at the opening, and a lock file against
+a second Auris.
 
 ## Consequences
 

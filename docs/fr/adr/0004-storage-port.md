@@ -29,13 +29,13 @@ Une crate à part, `auris-store`, se tient entre la bibliothèque et la base.
 - **Une seule suite de contrat** pour tous les adaptateurs : mêmes réponses, arrêts
   brutaux, disque plein, fichier endommagé.
 - La CI refuse un moteur de base dans toute autre crate (projection
-  `auris-cargo-workspace`). `auris-library` garde `sled` jusqu'à ce que son code
-  passe derrière le port.
+  `auris-cargo-workspace`).
 
-Le premier adaptateur est SQLite, un seul fichier `library.sqlite` : journal
-synchronisé à chaque commit, une connexion qui écrit et deux qui lisent, une somme
-de contrôle par ligne, une vérification complète à l'ouverture, et un fichier verrou
-contre un second Auris.
+Auris utilise l'adaptateur `sled`, sur les mêmes dossiers qu'avant, jusqu'à la
+conversion de ses données. Celui qui le remplace est SQLite, un seul fichier
+`library.sqlite` : journal synchronisé à chaque commit, une connexion qui écrit et
+deux qui lisent, une somme de contrôle par ligne, une vérification complète à
+l'ouverture, et un fichier verrou contre un second Auris.
 
 ## Conséquences
 

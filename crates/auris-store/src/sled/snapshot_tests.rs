@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::disk::open_db;
+use crate::sled::disk::open_db;
 
 type Content = BTreeMap<Vec<u8>, Vec<u8>>;
 

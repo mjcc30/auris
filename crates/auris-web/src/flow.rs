@@ -351,7 +351,9 @@ pub fn record_manual_skip(s: &AppState) {
         cur.duration_secs.unwrap_or(0.0)
     };
     if dur > 0.0 && st.position_secs < dur * SKIP_FRACTION {
-        let _ = s.library.record_skip(&cur.id);
+        let (library, id) = (s.library.clone(), cur.id.clone());
+        // not waited for: the next track must not wait for the disk
+        tokio::spawn(auris_sources::blocking(move || library.record_skip(&id)));
     }
 }
 

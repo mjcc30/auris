@@ -8,16 +8,11 @@ use std::sync::{Arc, Mutex, Weak};
 use auris_core::{AudioFormat, Codec, MutexExt, Result, Track, contain_async};
 use auris_player::probe_meta_with_path;
 use auris_sources::SourcesManager;
-use sled::{Batch, IVec};
 
+use crate::Memos;
 use crate::covers::CoverStore;
-use crate::index::extension_of;
-use crate::{Memos, TREE_TRACKS, dec, enc, se};
-
-/// Ids of the tracks left to read.
-const TREE_UNREAD: &str = "alac_depth_unread";
-/// Its key once the list is made; no track has an empty id.
-const LISTED: &[u8] = b"";
+use crate::probe::extension_of;
+use crate::store::known;
 
 /// Makes the list if it is not done yet, then reads its files in the background.
 pub(crate) fn spawn(
@@ -75,25 +70,21 @@ fn may_be_wrong(t: &Track) -> bool {
 
 /// Lists the tracks to read at the first start, and returns how many are left.
 fn list(covers: &CoverStore) -> Result<usize> {
-    let unread = covers.db.open_tree(TREE_UNREAD).map_err(se)?;
-    if !unread.contains_key(LISTED).map_err(se)? {
-        let mut batch = Batch::default();
-        for entry in &covers.db.open_tree(TREE_TRACKS).map_err(se)? {
-            let (id, v) = entry.map_err(se)?;
-            if dec::<Track>(&v).is_ok_and(|t| may_be_wrong(&t)) {
-                batch.insert(id, &[]);
-            }
-        }
-        batch.insert(LISTED, &[]);
-        unread.apply_batch(batch).map_err(se)?;
-    }
-    Ok(unread.len() - 1)
+    let listed = covers.store.view()?.unread_depths()?;
+    listed.map_or_else(|| make_list(covers), |ids| Ok(ids.len()))
 }
 
-fn stored(covers: &CoverStore, id: &[u8]) -> Result<Option<Track>> {
-    let tracks = covers.db.open_tree(TREE_TRACKS).map_err(se)?;
-    let value = tracks.get(id).map_err(se)?;
-    Ok(value.and_then(|v| dec(&v).ok()))
+fn make_list(covers: &CoverStore) -> Result<usize> {
+    let mut ids = Vec::new();
+    covers.store.long_view()?.each_track(&mut |t| {
+        if may_be_wrong(&t) {
+            ids.push(t.id);
+        }
+    })?;
+    covers.change(|c| {
+        c.list_unread_depths(&ids)?;
+        Ok(ids.len())
+    })
 }
 
 /// Format of the file, `None` if it cannot be read now.
@@ -112,39 +103,37 @@ async fn probe(sources: &SourcesManager, uri: &str) -> Option<AudioFormat> {
 
 /// Stores the format of a track (if there is one) and takes it off the list.
 /// True if the track changed.
-fn settle(covers: &CoverStore, id: &IVec, format: Option<AudioFormat>) -> Result<bool> {
-    // a scan writes the track under this lock
-    let _grouping = covers.grouping.lock_or_recover();
-    let mut changed = false;
-    if let Some(format) = format
-        && let Some(mut t) = stored(covers, id)?
-        && t.format != Some(format)
-    {
-        t.format = Some(format);
-        let tracks = covers.db.open_tree(TREE_TRACKS).map_err(se)?;
-        tracks.insert(id, enc(&t)?).map_err(se)?;
-        changed = true;
-    }
-    let unread = covers.db.open_tree(TREE_UNREAD).map_err(se)?;
-    unread.remove(id).map_err(se)?;
-    Ok(changed)
+fn settle(covers: &CoverStore, id: &str, format: Option<AudioFormat>) -> Result<bool> {
+    covers.change(|c| {
+        let mut changed = false;
+        if let Some(format) = format
+            && let Some(mut t) = known(c.track(id))?
+            && t.format != Some(format)
+            // an older Auris could store a file twice: `put_track` would remove the
+            // record its address leads to, and what the user has on it
+            && known(c.track_id(&t.uri))?.is_none_or(|named| named == id)
+        {
+            t.format = Some(format);
+            c.put_track(&t)?;
+            changed = true;
+        }
+        c.remove_unread_depth(id)?;
+        Ok(changed)
+    })
 }
 
 /// Reads the files of the list and returns how many tracks changed. A file that
 /// cannot be read stays on it. Stops when the library is dropped.
 async fn read(covers: &Weak<CoverStore>, sources: &SourcesManager) -> Result<usize> {
-    let ids: Vec<IVec> = match covers.upgrade() {
-        Some(covers) => {
-            let unread = covers.db.open_tree(TREE_UNREAD).map_err(se)?;
-            let ids = unread.iter().keys().flatten();
-            ids.filter(|id| id.as_ref() != LISTED).collect()
-        }
+    let ids = match covers.upgrade() {
+        Some(covers) => covers.store.view()?.unread_depths()?.unwrap_or_default(),
         None => return Ok(0),
     };
+    let stored = |covers: Arc<CoverStore>, id: &str| known(covers.store.view()?.track(id));
     let mut changed = 0;
     for id in ids {
         // not held while the file is read: a NAS can take long to answer
-        let Some(track) = covers.upgrade().map(|c| stored(&c, &id)).transpose()? else {
+        let Some(track) = covers.upgrade().map(|c| stored(c, &id)).transpose()? else {
             break;
         };
         // gone, or not a file of a music folder: a stream is never opened
