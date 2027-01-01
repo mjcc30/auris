@@ -6,8 +6,6 @@ mod port;
 mod sled;
 mod sqlite;
 
-#[doc(hidden)] // until the index of auris-library is behind the port too
-pub use self::sled::sled_on;
 pub use self::sled::{DATA_DIRS, FreeBytes, open_sled};
 pub use error::{Result, StoreError};
 pub use port::{

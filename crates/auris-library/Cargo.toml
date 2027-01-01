@@ -4,15 +4,13 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Bibliotheque musicale: scan des sources, metadonnees, index sled, recherche"
+description = "Bibliotheque musicale: scan des sources, metadonnees, index, recherche"
 
 [dependencies]
 auris-core.workspace = true
 auris-sources.workspace = true
 auris-player.workspace = true
 auris-store.workspace = true
-sled.workspace = true
-fs2.workspace = true
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 sha2.workspace = true
 tokio.workspace = true
@@ -23,6 +21,10 @@ toml.workspace = true
 tracing.workspace = true
 chrono.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+# the tests write what an older Auris left
+sled.workspace = true
 
 [[bench]]
 name = "search"

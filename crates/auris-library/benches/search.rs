@@ -2,7 +2,7 @@
 //!
 //! `cargo bench -p auris-library --bench search` (env: `BENCH_TRACKS`, default 100000;
 //! `BENCH_RUNS`, default 7). Prints the median and min of each query, in ms.
-//! Cold = memo invalidated before the call (reads and decodes the whole sled tree);
+//! Cold = memo invalidated before the call (reads and decodes the whole index);
 //! warm = memo hit (the 10 s tracks memo still clones every track).
 
 mod synth;

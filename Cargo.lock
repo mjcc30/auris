@@ -222,7 +222,6 @@ dependencies = [
  "auris-store",
  "chrono",
  "flate2",
- "fs2",
  "futures-util",
  "serde",
  "serde_json",

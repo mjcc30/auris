@@ -112,11 +112,6 @@ pub fn open_sled(data_dir: &Path, free: Option<FreeBytes>) -> Result<Box<dyn Sto
     Ok(Box::new(SledStore::on(db, data_dir, free)?))
 }
 
-/// `open_sled` on a database that its caller uses too.
-pub fn sled_on(db: sled::Db, data_dir: &Path, free: Option<FreeBytes>) -> Result<Box<dyn Store>> {
-    Ok(Box::new(SledStore::on(db, data_dir, free)?))
-}
-
 /// By tree and by key: a value, or `None` for a record that is not there.
 type Values = BTreeMap<&'static str, BTreeMap<Vec<u8>, Option<IVec>>>;
 /// What a view or a change sees instead of the trees.
