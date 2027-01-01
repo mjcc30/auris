@@ -68,7 +68,7 @@ impl Old {
             let locked = self.locks.iter().find(|(db, _)| db == path);
             let copied = match locked {
                 // on Windows, only who has the lock can read the file
-                Some((_, lock)) => copy_open(&lock.0, &to),
+                Some((_, lock)) => copy_open(&lock.file, &to),
                 None => File::open(&from).and_then(|from| copy_open(&from, &to)),
             };
             copied.map_err(|e| file_error(&from, &e))?;

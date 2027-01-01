@@ -53,13 +53,17 @@ pub(crate) fn retry<T, E>(
     f()
 }
 
-pub(crate) struct Lock(pub(crate) File);
+pub(crate) struct Lock {
+    pub(crate) file: File,
+    /// `false` if the disk has no locks: nothing keeps another Auris away.
+    pub(crate) held: bool,
+}
 
 impl Drop for Lock {
     fn drop(&mut self) {
         // closing is not enough: on Linux a program being started has a copy of
         // the file for a moment, and the copy keeps the lock
-        let _ = self.0.unlock();
+        let _ = self.file.unlock();
     }
 }
 
@@ -73,18 +77,27 @@ pub(crate) fn lock(path: &Path) -> Result<Lock> {
         .write(true)
         .open(path)
         .map_err(|e| file_error(path, &e))?;
-    match file.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => {
+    let held = match file.try_lock() {
+        Ok(()) => true,
+        Err(e) if taken(&e) => {
             let message = format!("another Auris has {}", path.display());
             return Err(StoreError::Busy(message));
         }
         // some network folders have no locks
-        Err(TryLockError::Error(e)) => {
-            tracing::warn!("library: {} not locked: {e}", path.display())
+        Err(e) => {
+            tracing::warn!("library: {} not locked: {e}", path.display());
+            false
         }
+    };
+    Ok(Lock { file, held })
+}
+
+/// Linux says "permission denied" of a lock that another has on an SMB share.
+fn taken(e: &TryLockError) -> bool {
+    match e {
+        TryLockError::WouldBlock => true,
+        TryLockError::Error(e) => e.kind() == ErrorKind::PermissionDenied,
     }
-    Ok(Lock(file))
 }
 
 pub(crate) fn file_error(path: &Path, e: &std::io::Error) -> StoreError {
@@ -101,6 +114,14 @@ pub(crate) fn file_error(path: &Path, e: &std::io::Error) -> StoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lock_that_another_has_is_not_a_disk_without_locks() {
+        let error = |kind: ErrorKind| TryLockError::Error(kind.into());
+        assert!(taken(&TryLockError::WouldBlock));
+        assert!(taken(&error(ErrorKind::PermissionDenied)), "an SMB share");
+        assert!(!taken(&error(ErrorKind::Unsupported)));
+    }
 
     #[test]
     fn a_folder_that_refuses_a_file_says_why() {

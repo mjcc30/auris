@@ -10,7 +10,7 @@ use std::time::Duration;
 use auris_core::MutexExt;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 
-use crate::files::{self, LOCK, Lock, SQLITE as FILE, SQLITE_LOG, file_error, lock};
+use crate::files::{self, LOCK, Lock, SQLITE as FILE, SQLITE_LOG, WORK_DIR, file_error, lock};
 use crate::sled::available_bytes;
 use crate::{Change, Result, Store, StoreError, View};
 
@@ -27,6 +27,17 @@ use table::META;
 const VERSION: u32 = 1;
 /// Key in `META`.
 const CONVERTED_FROM: &str = "converted_from";
+/// Time left to another program that has the file, a backup for example.
+const WAIT: Duration = Duration::from_secs(10);
+/// The same at the opening, which a disk without the locks of SQLite also makes
+/// wait, several times.
+const OPEN_WAIT: Duration = Duration::from_millis(500);
+/// The files of the system, as SQLite uses them, less the locks.
+const NO_LOCKS: &str = if cfg!(windows) {
+    "win32-none"
+} else {
+    "unix-none"
+};
 /// What the tests change.
 #[derive(Clone, Copy)]
 pub(crate) struct Settings {
@@ -75,20 +86,40 @@ impl SqliteStore {
     /// `lock` is that of `lock_folder`.
     pub(crate) fn open_locked(dir: &Path, settings: Settings, lock: Lock) -> Result<Self> {
         let path = dir.join(FILE);
+        let named = |e| match e {
+            StoreError::Damaged(e) => StoreError::Damaged(format!("{}: {e}", path.display())),
+            StoreError::Busy(e) => StoreError::Busy(format!("{}: {e}", path.display())),
+            StoreError::Io(e) => StoreError::Io(format!("{}: {e}", path.display())),
+            e => e,
+        };
         let (writer, readers) = match open_three(&path, settings) {
             Ok((writer, readers)) => (writer, Some(readers)),
-            Err(StoreError::Damaged(e)) => {
-                return Err(StoreError::Damaged(format!("{}: {e}", path.display())));
+            Err(e @ (StoreError::Damaged(_) | StoreError::NewerVersion(_))) => {
+                return Err(named(e));
             }
-            Err(e @ StoreError::NewerVersion(_)) => return Err(e),
-            // the memory they share is a file: a full disk, or a network folder,
-            // can refuse it
             Err(e) => {
-                let writer = open_writer(&path, settings, true)?;
-                tracing::warn!("library: a single connection, reads wait for writes: {e}");
+                let refused = "the disk refuses the file locks of SQLite";
+                let (mode, why) = match refuses_locks(dir, settings) {
+                    // the memory they share is a file: a full disk, or a network
+                    // folder, can refuse it
+                    false => (Mode::Alone, e.to_string()),
+                    true if lock.held => {
+                        let why = format!("{refused}, only {LOCK} keeps another Auris away");
+                        (Mode::WithoutLocks, why)
+                    }
+                    true => return Err(named(StoreError::Io(refused.into()))),
+                };
+                let writer = open_writer(&path, settings, mode).map_err(named)?;
+                tracing::warn!(
+                    "library: {}: a single connection, reads wait for writes: {why}",
+                    path.display()
+                );
                 (writer, None)
             }
         };
+        for c in readers.iter().flatten().chain([&writer]) {
+            c.busy_timeout(WAIT).map_err(error)?;
+        }
         Ok(SqliteStore {
             writer: Mutex::new(writer),
             readers: readers.map(|r| r.map(Mutex::new)),
@@ -188,18 +219,43 @@ impl Store for SqliteStore {
     }
 }
 
+/// Whether the disk refuses the locks of SQLite on a new file, which no other
+/// program has, and lets it work without them. An SMB share can.
+fn refuses_locks(dir: &Path, settings: Settings) -> bool {
+    let probe = dir.join(WORK_DIR);
+    let opens = |name, mode| open_writer(&probe.join(name), settings, mode).is_ok();
+    let refuses = std::fs::create_dir_all(&probe).is_ok()
+        && !opens("locks", Mode::Alone)
+        && opens("no-locks", Mode::WithoutLocks);
+    if let Err(e) = files::retry(|| files::remove(&probe)) {
+        tracing::warn!("library: the files of a test are still there: {e}");
+    }
+    refuses
+}
+
+/// Who else can open the file.
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    /// The other connections.
+    Shared,
+    /// Nobody.
+    Alone,
+    /// Anybody, and SQLite cannot know: only if `LOCK` is held.
+    WithoutLocks,
+}
+
 fn open_three(path: &Path, settings: Settings) -> Result<(Connection, [Connection; 2])> {
-    let writer = open_writer(path, settings, false)?;
+    let writer = open_writer(path, settings, Mode::Shared)?;
     let reader = || {
-        let c = connect(path, settings, false)?;
+        let c = connect(path, settings, Mode::Shared)?;
         c.pragma_update(None, "query_only", true).map_err(error)?;
         Result::Ok(c)
     };
     Ok((writer, [reader()?, reader()?]))
 }
 
-fn open_writer(path: &Path, settings: Settings, alone: bool) -> Result<Connection> {
-    let c = connect(path, settings, alone)?;
+fn open_writer(path: &Path, settings: Settings, mode: Mode) -> Result<Connection> {
+    let c = connect(path, settings, mode)?;
     if version(&c)? == 0 {
         create(&c)?;
     }
@@ -234,14 +290,18 @@ fn create(c: &Connection) -> Result<()> {
     c.execute_batch(&all).map_err(error)
 }
 
-fn connect(path: &Path, settings: Settings, alone: bool) -> Result<Connection> {
+fn connect(path: &Path, settings: Settings, mode: Mode) -> Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
         | OpenFlags::SQLITE_OPEN_CREATE
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    let c = Connection::open_with_flags(path, flags).map_err(error)?;
-    c.busy_timeout(Duration::from_secs(10)).map_err(error)?;
+    let c = match mode {
+        Mode::WithoutLocks => Connection::open_with_flags_and_vfs(path, flags, NO_LOCKS),
+        _ => Connection::open_with_flags(path, flags),
+    };
+    let c = c.map_err(error)?;
+    c.busy_timeout(OPEN_WAIT).map_err(error)?;
     c.set_prepared_statement_cache_capacity(128);
-    if alone {
+    if mode != Mode::Shared {
         // before anything is read, else the shared memory is opened
         c.execute_batch("PRAGMA locking_mode=EXCLUSIVE")
             .map_err(error)?;
@@ -291,5 +351,7 @@ fn error(e: rusqlite::Error) -> StoreError {
     }
 }
 
+#[cfg(test)]
+pub(crate) mod refusing;
 #[cfg(test)]
 mod tests;
