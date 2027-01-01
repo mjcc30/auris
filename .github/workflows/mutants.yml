@@ -383,6 +383,9 @@ jobs:
         run: |
           # Always clean this leg's target/tmp dir right after uploading mutants.out.
           if [ -n "${AURIS_LEG_DIR:-}" ] && [ -d "$AURIS_LEG_DIR" ]; then
+            # A mutant that times out is killed before its test gives the rights
+            # of a read-only folder back.
+            chmod -R u+rwX "$AURIS_LEG_DIR"
             rm -rf "$AURIS_LEG_DIR"
           fi
 
