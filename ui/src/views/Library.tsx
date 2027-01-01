@@ -9,6 +9,7 @@ import { playingProps, playingRow, type NowPlaying } from "../nowPlaying";
 import { useCached } from "../pageCache";
 import { albumFolderUri, archiveItemId } from "../sources";
 import { cl } from "../text";
+import { underHeader } from "../underHeader";
 import { forgetPlace, LongList, useKept, usePlace } from "../usePlace";
 import { AlbumView } from "./library/AlbumView";
 import { ArtistView } from "./library/ArtistView";
@@ -240,10 +241,10 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
         )
       ) : (
         <>
-      <div className="toolbar">
+      <div className="toolbar lib-bar" ref={underHeader}>
         <div className="seg">
-          {([["tracks", "Titres"], ["albums", "Albums"], ["artists", "Artistes"]] as const).map(([t, label]) => (
-            <button key={t} className={`seg-btn ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>{label}</button>
+          {([["tracks", t("Titres")], ["albums", t("Albums")], ["artists", t("Artistes")]] as const).map(([k, label]) => (
+            <button key={k} className={`seg-btn ${tab === k ? "active" : ""}`} onClick={() => setTab(k)}>{label}</button>
           ))}
         </div>
       </div>
@@ -271,7 +272,7 @@ export function Library({ playTrack, playAll, playUri, openSource, say, searchNo
                 <BrowseBtn onClick={() => browseAlbum(a.id)} />
               </div>
               <div className="t">{a.title}</div>
-              <div className="s">{a.artist} · {a.track_count} titres · {fmtTime(a.duration_secs)}</div>
+              <div className="s">{a.artist} · {cl(a.track_count, "titre", "titres")} · {fmtTime(a.duration_secs)}</div>
             </div>
           )}
         </LongList>

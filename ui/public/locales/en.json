@@ -336,6 +336,7 @@
   "« {title} » ajouté à « {name} » ({count} piste)": "“{title}” added to “{name}” ({count} track)",
   "Nom de la nouvelle liste :": "Name of the new playlist:",
   "Liste « {name} » créée avec ce morceau": "Playlist “{name}” created with this track",
+  "Liste « {name} » enregistrée ({count})": "Playlist “{name}” saved ({count})",
   "« {title} » lira juste après la piste en cours": "“{title}” will play right after the current track",
   "« {title} » ajouté à la file d'attente": "“{title}” added to the queue",
   "Ajouter à une playlist…": "Add to a playlist…",

@@ -80,8 +80,22 @@
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   margin: 0 calc(-1 * var(--gutter));
   padding: 16px var(--gutter) 14px;
+}
+.topbar, .lib-bar {
   background: color-mix(in srgb, var(--bg) 92%, transparent); /* #951: from the theme, never a fixed color */
   backdrop-filter: blur(10px);
+}
+/* #1198: Titles, Albums and Artists stay right under the header, 1px of it over the bar so that
+   no row shows between the two. underHeader.ts gives --header-h. */
+.toolbar.lib-bar {
+  position: sticky; top: calc(var(--header-h, 0px) - 1px); z-index: 9;
+  margin: -1px calc(-1 * var(--gutter)) 0;
+  padding: 1px var(--gutter) 6px;
+}
+/* A phone on its side has no room for both: the header leaves with the list. */
+@media (max-height: 480px) {
+  .content:has(.lib-bar) > .topbar { position: static; }
+  .toolbar.lib-bar { top: 0; padding-top: 6px; }
 }
 .topbar-title { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
 .topbar-search, .input-wrap {
