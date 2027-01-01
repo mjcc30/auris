@@ -302,17 +302,17 @@ jobs:
             sleep 10
           done
           test -f ui/uxdx-artifacts/visual-diff.json || echo "pas de visual-diff publie pour cette PR (entree review, hors score et hors ratchet — #501)"
-      - name: score + ratchet (baseline sur PR, + ratchet glissant sur main — #501)
+      - name: score + ratchet (baseline + last score of main — #501, #1205)
         continue-on-error: true
         run: |
           rm -f .uxdx-regression
-          HIST=()
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/main" ]; then
-            # #648 : history lives on the uxdx-history data branch; the repo copy seeds it.
-            if git fetch -q --depth 1 origin uxdx-history; then
-              git show FETCH_HEAD:uxdx-history.jsonl > tools/uxdx-history.jsonl
-            fi
-            HIST=(--history tools/uxdx-history.jsonl --ratchet-history)  # #501 : entrées déterministes vs dernier historique
+          # Deterministic inputs are compared with the last score of main, on pull requests too.
+          # #648 : history lives on the uxdx-history data branch; only main writes it (below).
+          HIST=(--history tools/uxdx-history.jsonl --ratchet-history)
+          if git fetch -q --depth 1 origin uxdx-history; then
+            git show FETCH_HEAD:uxdx-history.jsonl > tools/uxdx-history.jsonl
+          elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            HIST=()  # no history branch: baseline only (on main, the repo copy seeds it)
           fi
           python3 tools/uxdx_score.py --artifacts ui/uxdx-artifacts --dist ui/dist \
             --views-dir ui/src/views --specs-dir ui/e2e \
