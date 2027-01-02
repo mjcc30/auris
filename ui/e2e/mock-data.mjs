@@ -252,14 +252,14 @@ export const BROWSE_MOCK = {
 
   ],
   // #872 : sonde Spotify (extraits 30 s via pages embed) — racine d'aide puis
-  // l'arbre d'un lien résolu (pistes jouables, sans format comme le vrai
-  // serveur (#1209), pochettes distantes servies par /api/browse/cover).
+  // l'arbre d'un lien résolu (pistes jouables, format « codec » mp3, pochettes
+  // distantes servies par /api/browse/cover).
   "src://mock-sp/": [
     { name: "Collez un lien Spotify (piste, album, playlist ou artiste) dans la Recherche, puis cliquez « Écouter les extraits 30 s » pour le parcourir ici — extraits 30 s, sans compte (#872). Limite : 10 titres par artiste.", uri: "src://mock-sp/", is_dir: false, size: null, format: null, is_audio: false },
   ],
   "src://mock-sp/playlist/37i9dQZF1DXcBWIGoYBM5M": [
-    { name: "Rick Astley — Never Gonna Give You Up", uri: "src://mock-sp/track/4cOdK2wGLETKBW3PvgPWqT", is_dir: false, size: null, format: null, is_audio: true, meta: { title: "Never Gonna Give You Up", artist: "Rick Astley", album: "", duration_secs: 213, track_number: null, year: 1987, external_url: "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT" } },
-    { name: "Don Toliver — VOGUE", uri: "src://mock-sp/track/0VgkAe9h3vNRT4Uy8v5J7x", is_dir: false, size: null, format: null, is_audio: true, meta: { title: "VOGUE", artist: "Don Toliver", album: "", duration_secs: 187, track_number: null, year: null, external_url: "https://open.spotify.com/track/0VgkAe9h3vNRT4Uy8v5J7x" } },
+    { name: "Rick Astley — Never Gonna Give You Up", uri: "src://mock-sp/track/4cOdK2wGLETKBW3PvgPWqT", is_dir: false, size: null, format: { kind: "codec", codec: "mp3" }, is_audio: true, meta: { title: "Never Gonna Give You Up", artist: "Rick Astley", album: "", duration_secs: 213, track_number: null, year: 1987, external_url: "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT" } },
+    { name: "Don Toliver — VOGUE", uri: "src://mock-sp/track/0VgkAe9h3vNRT4Uy8v5J7x", is_dir: false, size: null, format: { kind: "codec", codec: "mp3" }, is_audio: true, meta: { title: "VOGUE", artist: "Don Toliver", album: "", duration_secs: 187, track_number: null, year: null, external_url: "https://open.spotify.com/track/0VgkAe9h3vNRT4Uy8v5J7x" } },
   ],
 };
 
