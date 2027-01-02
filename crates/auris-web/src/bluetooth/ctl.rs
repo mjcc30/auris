@@ -1,5 +1,5 @@
-//! Running `bluetoothctl`: reads are scripted through stdin, actions are given
-//! as arguments.
+//! Running `bluetoothctl`: reads are scripted through stdin, actions and
+//! `--version` are given as arguments.
 
 use std::process::{Output, Stdio};
 use std::time::Duration;
@@ -7,8 +7,8 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
-use super::parse::{clean, ctl_failed, strip_agent_errors};
-use super::{BluetoothHub, CTL_TIMEOUT_SECS, err};
+use super::parse::{clean, ctl_failed, parse_version_line, strip_agent_errors};
+use super::{BluetoothHub, CTL_TIMEOUT_SECS, SHOW_LIMIT, err};
 use crate::{ApiError, ApiResult};
 
 /// Both streams, without their terminal codes.
@@ -44,8 +44,36 @@ impl BluetoothHub {
         })
     }
 
+    /// The installed bluez, which answers even without bluetoothd. An error
+    /// means there is no `bluetoothctl` to run.
+    pub(super) async fn version(&self) -> ApiResult<String> {
+        let child = self
+            .command()
+            .arg("--version")
+            .stdin(Stdio::null())
+            .spawn()
+            .map_err(|e| self.cannot_run(e))?;
+        let out = tokio::time::timeout(SHOW_LIMIT, child.wait_with_output())
+            .await
+            .map_err(|_| err("bluetoothctl --version: timeout"))?
+            .map_err(|e| err(format!("bluetoothctl: {e}")))?;
+        Ok(parse_version_line(&output_text(&out)))
+    }
+
     /// Runs `bluetoothctl` with a scripted stdin, returns its output.
     pub(super) async fn run_ctl(&self, script: &str) -> ApiResult<String> {
+        // without bluetoothd the real tool waits for it, whatever the command
+        self.script(script, Duration::from_secs(CTL_TIMEOUT_SECS))
+            .await?
+            .ok_or_else(|| {
+                err(format!(
+                    "bluetoothctl gave no answer within {CTL_TIMEOUT_SECS} s: check that bluetoothd is running (`systemctl status bluetooth`)."
+                ))
+            })
+    }
+
+    /// Same, `None` when it still runs at `limit`: it is then killed.
+    pub(super) async fn script(&self, script: &str, limit: Duration) -> ApiResult<Option<String>> {
         let mut child = self.command().spawn().map_err(|e| self.cannot_run(e))?;
         {
             let mut stdin = child.stdin.take().unwrap();
@@ -55,19 +83,12 @@ impl BluetoothHub {
                 .map_err(|e| err(format!("bluetoothctl stdin: {e}")))?;
             let _ = stdin.shutdown().await;
         }
-        let waited = tokio::time::timeout(
-            Duration::from_secs(CTL_TIMEOUT_SECS),
-            child.wait_with_output(),
-        )
-        .await
-        // without bluetoothd the real tool waits for it, whatever the command
-        .map_err(|_| {
-            err(format!(
-                "bluetoothctl gave no answer within {CTL_TIMEOUT_SECS} s: check that bluetoothd is running (`systemctl status bluetooth`)."
-            ))
-        })?
-        .map_err(|e| err(format!("bluetoothctl: {e}")))?;
-        Ok(output_text(&waited))
+        // dropping the future at the limit kills the process
+        let Ok(waited) = tokio::time::timeout(limit, child.wait_with_output()).await else {
+            return Ok(None);
+        };
+        let out = waited.map_err(|e| err(format!("bluetoothctl: {e}")))?;
+        Ok(Some(output_text(&out)))
     }
 
     /// Runs one action as arguments with stdin closed: `bluetoothctl` then

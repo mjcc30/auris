@@ -6,23 +6,27 @@
 //! arguments it waits for the answer and exits 0 or 1.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use super::mock_file::write_executable_mock;
 use super::{BluetoothHub, BtStatus};
 
 pub(super) const MAC: &str = "58:4C:9A:01:02:03";
 const UNBLOCK: &str = "sudo rfkill unblock bluetooth";
 
 /// Flag files next to the script change its behaviour: `power.state`
-/// (yes|no|blocked), `stuck`, `no-adapter`, `no-daemon`, `old-bluez` (no
-/// `PowerState` line); for actions `late`, `refuse`, `silent`, `forgotten`,
-/// `slow-<MAC>`; for the devices `devices` (their list) and `offline`.
-/// Received commands go to `cmds.log`, `answered` marks a successful action,
-/// the fake `/sys/class/rfkill` is the `rfkill` folder (see `Fake::radio`).
+/// (yes|no|blocked), `stuck`, `no-adapter`, `no-daemon` (stopped service: only
+/// `--version` answers), `booting` (the service comes up during the first
+/// script), `old-bluez` (no `PowerState` line); for actions `late`, `refuse`,
+/// `silent`, `forgotten`, `slow-<MAC>`; for the devices `devices` (their list)
+/// and `offline`. Received commands go to `cmds.log`, `answered` marks a
+/// successful action, `pids` lists the scripts left waiting, the fake
+/// `/sys/class/rfkill` is the `rfkill` folder (see `Fake::radio`).
 const FAKE: &str = r#"#!/bin/sh
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ST="$DIR/power.state"
 [ -f "$ST" ] || echo no > "$ST"
+[ "$1" = --version ] && { echo "bluetoothctl: 5.82"; exit 0; }
 if [ $# -gt 0 ]; then
   printf '%s\n' "$*" >> "$DIR/cmds.log"
   [ "$1" = --agent ] && shift 2
@@ -31,6 +35,7 @@ if [ $# -gt 0 ]; then
     exec sleep 30
   fi
   [ -f "$DIR/late" ] && sleep 1
+  if [ -f "$DIR/no-adapter" ]; then echo "No default controller available"; exit 1; fi
   if [ -f "$DIR/forgotten" ]; then echo "Device $2 not available"; exit 1; fi
   if [ "$1" = power ]; then
     if [ "$(cat "$ST")" = blocked ]; then echo "Failed to set power on: org.bluez.Error.Blocked"; exit 1; fi
@@ -49,14 +54,18 @@ if [ $# -gt 0 ]; then
   exit 0
 fi
 printf 'Waiting to connect to bluetoothd...'
-[ -f "$DIR/no-daemon" ] && { printf '\r\033[K'; exit 0; }
+if [ -f "$DIR/no-daemon" ]; then
+  echo $$ >> "$DIR/pids"
+  IFS= read -r line; printf '%s\n' "$line" >> "$DIR/cmds.log"
+  exec sleep 30
+fi
+[ -f "$DIR/booting" ] && { rm "$DIR/booting"; sleep 6; }
 printf '\r'
 prompt() { printf '\033[0;94m[bluetoothctl]> \033[0m        \b\b\b\b\b\b\b\b%s\n' "$1"; }
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$DIR/cmds.log"
   prompt "$line"
   case "$line" in
-    version) echo "Version 5.82"; continue ;;
     quit) break ;;
     "power show") echo "Invalid argument show"; continue ;;
   esac
@@ -308,15 +317,39 @@ async fn missing_adapter_is_absent_1107() {
 async fn silent_bluetoothd_is_unknown_1107() {
     let fake = Fake::new("daemon", "no");
     fake.set("no-daemon", "");
-    let st = fake.hub().refresh().await;
-    assert_eq!(json(&st)["adapter_state"], "unknown");
-    assert!(
-        st.error
-            .as_deref()
-            .is_some_and(|e| e.contains("bluetoothd")),
-        "{:?}",
-        st.error
-    );
+    let hub = fake.hub();
+    let started = Instant::now();
+    // two open cards at once
+    let (st, other) = tokio::join!(hub.refresh(), hub.refresh());
+    assert!(started.elapsed() < Duration::from_secs(10));
+    for st in [st, other] {
+        assert!(st.available, "bluez is installed: {:?}", st.error);
+        assert_eq!(st.version, "5.82");
+        assert_eq!(json(&st)["adapter_state"], "unknown");
+        assert!(
+            st.error
+                .as_deref()
+                .is_some_and(|e| e.contains("does not answer") && e.contains("bluetoothd")),
+            "{:?}",
+            st.error
+        );
+    }
+    // nothing asked after `show`
+    assert_eq!(fake.commands(), "show\nshow\n");
+    if cfg!(target_os = "linux") {
+        let pids = std::fs::read_to_string(fake.dir.join("pids")).unwrap();
+        let left = || {
+            pids.lines()
+                .any(|p| Path::new(&format!("/proc/{p}")).exists())
+        };
+        for _ in 0..100 {
+            if !left() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("bluetoothctl left behind: {pids}");
+    }
 }
 
 #[tokio::test]
@@ -399,74 +432,4 @@ async fn scan_erreur_claire_si_power_on_bloque_542() {
     assert!(refused.contains("stays off"), "{refused}");
     assert!(refused.contains(UNBLOCK), "{refused}");
     assert!(!refused.starts_with("autre:"), "{refused}");
-}
-
-#[test]
-fn mock_executable_sans_etxtbsy_549() {
-    // write+rename+exec in a tight loop: on overlayfs a still-closing
-    // write FD makes spawn fail with ETXTBSY ("Text file busy") — the
-    // sync_all-before-rename in write_executable_mock prevents it (#549).
-    let dir = std::env::temp_dir().join(format!("auris-bt-etxtbsy-{}-549", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let bin = dir.join("bluetoothctl-mock");
-    for _ in 0..20 {
-        write_executable_mock(
-            &bin,
-            "#!/bin/sh
-echo ok
-",
-        );
-        let out = std::process::Command::new(&bin)
-            .output()
-            .unwrap_or_else(|e| panic!("spawn du mock: {e}"));
-        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "ok");
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// Writes `script` to `bin` as an executable mock. The content goes to a
-/// unique temporary name, is fsynced and closed BEFORE being renamed into
-/// place, and the rename is followed by an exec probe with retries: on
-/// overlayfs (ubuntu CI runner) a just-renamed file can still report
-/// ETXTBSY ("Text file busy", os error 26) under parallel test load
-/// (#542/#549 CI flakes).
-fn write_executable_mock(bin: &Path, script: &str) {
-    use std::io::Write as _;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    static SEQ: AtomicUsize = AtomicUsize::new(0);
-    let tmp = bin.with_extension(format!(
-        "tmp-{}-{}",
-        std::process::id(),
-        SEQ.fetch_add(1, Ordering::Relaxed)
-    ));
-    // write + fsync + close BEFORE the rename, and chmod the temp file
-    {
-        let mut f = std::fs::File::create(&tmp).unwrap();
-        f.write_all(script.as_bytes()).unwrap();
-        f.sync_all().unwrap();
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    std::fs::rename(&tmp, bin).unwrap();
-    // exec probe: ETXTBSY right after close+rename is a transient overlayfs
-    // state under load — retry until the kernel releases the inode (#549)
-    let mut last = None;
-    for _ in 0..100 {
-        match std::process::Command::new(bin).output() {
-            Ok(_) => return,
-            Err(e) if e.raw_os_error() == Some(26) => {
-                last = Some(e);
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-            Err(e) => panic!("mock {bin:?} not executable: {e}"),
-        }
-    }
-    panic!(
-        "mock {bin:?} still ETXTBSY after 100 tries: {}",
-        last.unwrap()
-    );
 }
