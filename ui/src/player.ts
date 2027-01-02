@@ -12,13 +12,20 @@ export function fmtPlaytime(secs: number): string {
   return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
 }
 
-/// Whether a codec has a bit depth (#1209): the lossless PCM codecs only,
-/// the same list as `bit_depth` in crates/auris-web/src/subsonic/serialize.rs.
-/// For a lossy codec (mp3, aac, ogg, opus, wma…) the bits on screen are what
-/// the decoder outputs, not a property of the format. No codec or « other »:
-/// false — callers keep today's display for those.
+/// Lossless PCM codecs with a bit depth (#1209), the same list as `bit_depth`
+/// in crates/auris-web/src/subsonic/serialize.rs. For a lossy codec (mp3, aac,
+/// ogg, opus, wma…) the bits on screen are what the decoder outputs, not a
+/// property of the format.
+const LOSSLESS_CODECS = ["flac", "alac", "wav", "aiff", "ape", "wv"];
+
+/// #1209: codecs whose label keeps the bits — no codec (« »), « other », or a
+/// lossless one; a lossy named codec has no bit depth of its own.
+const BITS_LABEL_CODECS = ["", "other", ...LOSSLESS_CODECS];
+
+/// Whether a codec has a bit depth (#1209): the lossless PCM codecs only.
+/// No codec or « other »: false — callers keep today's display for those.
 export function hasBitDepth(codec: string | null | undefined): boolean {
-  return codec != null && codec !== "other" && ["flac", "alac", "wav", "aiff", "ape", "wv"].includes(codec);
+  return LOSSLESS_CODECS.includes(codec ?? "");
 }
 
 /// Badge format audio : « FLAC · 24 bits / 96 kHz » avec codec, sinon « pcm · 96.0k · 24b · 2ch », « DSD128 · 2 ch »…
@@ -54,7 +61,7 @@ export function fmtFormat(f: AudioFormat): string {
  * DSD or codec-only entry: null, the row keeps « Piste » as before. */
 export function searchRowFormat(f: AudioFormat | null | undefined): string | null {
   if (!f || f.kind !== "pcm") return null;
-  if (!f.codec || f.codec === "other" || hasBitDepth(f.codec)) {
+  if (BITS_LABEL_CODECS.includes(f.codec ?? "")) {
     return `${f.bits} bits / ${Math.round((f.sample_rate ?? 0) / 1000)} kHz`;
   }
   return fmtFormat(f);
@@ -75,7 +82,7 @@ export function fmtPcmKbps(f: AudioFormat | null | undefined): string | null {
   if (!f.bits) return null;
   // a lossy codec has no bit depth: the decoded PCM rate says nothing about
   // the format, so no « honest lossless » figure for it (#1209)
-  if (f.codec && f.codec !== "other" && !hasBitDepth(f.codec)) return null;
+  if (!BITS_LABEL_CODECS.includes(f.codec ?? "")) return null;
   const kbps = Math.round((f.sample_rate * f.bits * ch) / 1000);
   const khz = (f.sample_rate / 1000).toFixed(1).replace(/\.0$/, "");
   return `${kbps} kbps (${f.kind.toUpperCase()} ${khz} kHz/${f.bits} bits)`;
