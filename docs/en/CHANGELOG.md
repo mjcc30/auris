@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The ARM programs now start on Debian 12 and Raspberry Pi OS 12: the Linux programs are built on Debian 12 (#1223).
+
+Also in 0.9.2, missing from its notes:
+
+- Windows: changes to the library (playlists, scans) no longer slow down as much on a busy PC (#1121).
+- The results of one online service no longer hide those of the others (#1159).
+- A folder with nothing to play says so, and the queue stays as it is (#1134).
+
 ## 0.9.2
 
 ### Before you update
