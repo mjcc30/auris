@@ -90,11 +90,11 @@ cargo run -- serve --port 3000
 ### Which version is running? How do I update?
 
 Every build embeds a **stamp** (git commit + build date), shown at the bottom
-of the UI sidebar (`v0.9.2 · 7f978fb`) — so it shows up in your
+of the UI sidebar (`v0.9.3 · 7f978fb`) — so it shows up in your
 screenshots, and on hover (title) with the exact date. Three ways to read it:
 
 ```bash
-auris version                          # e.g.: auris 0.9.2 (7f978fb, build 2026-12-23 13:05 UTC)
+auris version                          # e.g.: auris 0.9.3 (7f978fb, build 2026-12-23 13:05 UTC)
 curl -s http://127.0.0.1:3000/api/system/info   # JSON: version, git, build_time, os, arch…
 # or simply: hover over the bottom of the sidebar in the UI
 ```

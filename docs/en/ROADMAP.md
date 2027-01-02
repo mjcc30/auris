@@ -195,6 +195,11 @@ Fixes, listed in the [changelog](CHANGELOG.md): the library on SQLite (#1166),
 updates from Settings on Linux system installs (#984), Bluetooth on Linux (#1107),
 HLS web radios (#1145) and pages on phones (#1133).
 
+## v0.9.3 — Fixes
+
+The ARM programs start on Debian 12 and Raspberry Pi OS 12 (#1223); see the
+[changelog](CHANGELOG.md).
+
 ## Post-v1.0.0 — roadmap (2027 H2)
 
 Music first since 2026-12-30: the [PRD](PRD.md) puts music and the household
