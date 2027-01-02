@@ -12,6 +12,15 @@ export function fmtPlaytime(secs: number): string {
   return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
 }
 
+/// Whether a codec has a bit depth (#1209): the lossless PCM codecs only,
+/// the same list as `bit_depth` in crates/auris-web/src/subsonic/serialize.rs.
+/// For a lossy codec (mp3, aac, ogg, opus, wma…) the bits on screen are what
+/// the decoder outputs, not a property of the format. No codec or « other »:
+/// false — callers keep today's display for those.
+export function hasBitDepth(codec: string | null | undefined): boolean {
+  return codec != null && codec !== "other" && ["flac", "alac", "wav", "aiff", "ape", "wv"].includes(codec);
+}
+
 /// Badge format audio : « FLAC · 24 bits / 96 kHz » avec codec, sinon « pcm · 96.0k · 24b · 2ch », « DSD128 · 2 ch »…
 export function fmtFormat(f: AudioFormat): string {
   if (f.kind === "codec") {
@@ -26,9 +35,12 @@ export function fmtFormat(f: AudioFormat): string {
     return `DSD${mult || ""} · ${f.channels ?? 2} ch`;
   }
   if (f.codec && f.codec !== "other" && f.bits && f.sample_rate) {
-    // « FLAC · 24 bits / 96 kHz » (#727)
+    // « FLAC · 24 bits / 96 kHz » (#727) ; a lossy codec has no bit depth,
+    // the codec and the sample rate are enough (#1209)
     const khz = (f.sample_rate / 1000).toFixed(1).replace(/\.0$/, "");
-    return `${f.codec.toUpperCase()} · ${f.bits} bits / ${khz} kHz`;
+    return hasBitDepth(f.codec)
+      ? `${f.codec.toUpperCase()} · ${f.bits} bits / ${khz} kHz`
+      : `${f.codec.toUpperCase()} · ${khz} kHz`;
   }
   const sr = f.sample_rate ? `${(f.sample_rate / 1000).toFixed(1)}k` : "";
   const bits = f.bits ? `${f.bits}b` : "";
@@ -49,6 +61,9 @@ export function fmtPcmKbps(f: AudioFormat | null | undefined): string | null {
     return mult > 0 ? `${kbps} kbps (DSD${mult})` : `${kbps} kbps (DSD)`;
   }
   if (!f.bits) return null;
+  // a lossy codec has no bit depth: the decoded PCM rate says nothing about
+  // the format, so no « honest lossless » figure for it (#1209)
+  if (f.codec && f.codec !== "other" && !hasBitDepth(f.codec)) return null;
   const kbps = Math.round((f.sample_rate * f.bits * ch) / 1000);
   const khz = (f.sample_rate / 1000).toFixed(1).replace(/\.0$/, "");
   return `${kbps} kbps (${f.kind.toUpperCase()} ${khz} kHz/${f.bits} bits)`;
