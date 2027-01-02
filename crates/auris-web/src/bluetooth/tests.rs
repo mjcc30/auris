@@ -22,11 +22,41 @@ const UNBLOCK: &str = "sudo rfkill unblock bluetooth";
 /// and `offline`. Received commands go to `cmds.log`, `answered` marks a
 /// successful action, `pids` lists the scripts left waiting, the fake
 /// `/sys/class/rfkill` is the `rfkill` folder (see `Fake::radio`).
+///
+/// With `--agent` alone it is a pairing session: like the real one it reads
+/// commands before its agent is registered, and a pairing asked too early is
+/// not bonded (`bonded` file). `never-bonds` and `crash` change the session.
 const FAKE: &str = r#"#!/bin/sh
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ST="$DIR/power.state"
 [ -f "$ST" ] || echo no > "$ST"
 [ "$1" = --version ] && { echo "bluetoothctl: 5.82"; exit 0; }
+pair() {
+  if [ -f "$DIR/silent" ]; then echo $$ > "$DIR/pid"; exec sleep 30; fi
+  [ -f "$DIR/late" ] && sleep 1
+  if [ -f "$DIR/forgotten" ]; then echo "Device $1 not available"; return 1; fi
+  if [ -f "$DIR/refuse" ]; then echo "Failed to pair: org.bluez.Error.Failed br-connection-page-timeout"; return 1; fi
+  bonded=no; [ -f "$DIR/agent" ] && [ ! -f "$DIR/never-bonds" ] && bonded=yes
+  echo $bonded > "$DIR/bonded"
+  echo "Pairing successful"
+  : > "$DIR/answered"
+}
+if [ $# = 2 ] && [ "$1" = --agent ]; then
+  printf '%s\n' "$*" >> "$DIR/cmds.log"
+  [ -f "$DIR/crash" ] && { echo "Failed to connect to D-Bus" >&2; exit 1; }
+  rm -f "$DIR/agent"
+  printf 'Waiting to connect to bluetoothd...\r'
+  (sleep 0.3; : > "$DIR/agent"; printf '\r\033[KAgent registered\n') &
+  while IFS= read -r line; do
+    printf '%s\n' "$line" >> "$DIR/cmds.log"
+    case "$line" in
+      quit) break ;;
+      "agent "*) [ -f "$DIR/agent" ] && echo "Agent is already registered" || echo "Failed to register agent object" ;;
+      "pair "*) echo "Attempting to pair with ${line#pair }"; pair "${line#pair }" ;;
+    esac
+  done
+  exit 0
+fi
 if [ $# -gt 0 ]; then
   printf '%s\n' "$*" >> "$DIR/cmds.log"
   [ "$1" = --agent ] && shift 2
@@ -44,8 +74,10 @@ if [ $# -gt 0 ]; then
   fi
   if [ -f "$DIR/refuse" ]; then echo "Failed to $1: org.bluez.Error.Failed br-connection-page-timeout"; exit 1; fi
   case "$1" in
-    pair) echo "Pairing successful" ;;
-    connect) echo "Connection successful" ;;
+    pair) pair "$2" ;;
+    connect)
+      [ -f "$DIR/no-sound" ] && { echo "Failed to connect: org.bluez.Error.Failed br-connection-profile-unavailable"; exit 1; }
+      echo "Connection successful" ;;
     disconnect) echo "Successful disconnected" ;;
     trust|untrust) echo "Changing $2 $1 succeeded" ;;
     remove) echo "Device has been removed" ;;
@@ -96,7 +128,8 @@ while IFS= read -r line; do
     devices) cat "$DIR/devices" 2>/dev/null || echo "Device 58:4C:9A:01:02:03 Eris Sub 8BT" ;;
     "info "*)
       connected=yes; [ -f "$DIR/offline" ] && connected=no
-      printf 'Device %s (public)\n\tName: Eris Sub 8BT\n\tPaired: yes\n\tTrusted: yes\n\tConnected: %s\n\tUUID: Audio Sink        (0000110b-0000-1000-8000-00805f9b34fb)\n' "${line#info }" "$connected" ;;
+      printf 'Device %s (public)\n\tName: Eris Sub 8BT\n\tPaired: yes\n\tTrusted: yes\n\tConnected: %s\n\tUUID: Audio Sink        (0000110b-0000-1000-8000-00805f9b34fb)\n' "${line#info }" "$connected"
+      [ -f "$DIR/bonded" ] && [ ! -f "$DIR/old-bluez" ] && printf '\tBonded: %s\n' "$(cat "$DIR/bonded")" ;;
     "pair "*) echo "Attempting to pair with ${line#pair }" ;;
     "connect "*) echo "Attempting to connect to ${line#connect }" ;;
   esac
