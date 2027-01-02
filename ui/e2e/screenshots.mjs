@@ -142,7 +142,13 @@ SCENARIOS[1107] = async (page) => {
   const open = async (width, height, theme, adapter_state) => {
     await page.setViewportSize({ width, height });
     await post("/api/__test/reset");
-    await post("/api/__test/mock-bluetooth", { available: true, version: "5.82", management: "bluetoothctl", adapter_state });
+    // "devices": one paired speaker of ours and a neighbour's device, seen by the scan.
+    const device = (mac, name, paired) => ({ mac, name, paired, trusted: paired, connected: false, audio: paired, output_name: null });
+    const theirs = device("AA:BB:CC:00:00:02", "Neighbour TV", false);
+    const lists = adapter_state === "devices"
+      ? { adapter_state: "on", adapter_on: true, devices: [device("AA:BB:CC:00:00:01", "My speaker", true), theirs], found: [theirs] }
+      : { adapter_state };
+    await post("/api/__test/mock-bluetooth", { available: true, version: "5.82", management: "bluetoothctl", ...lists });
     await fetch(`${BASE}/api/settings`, {
       method: "PUT",
       headers: { "content-type": "application/json" },
@@ -158,9 +164,11 @@ SCENARIOS[1107] = async (page) => {
   };
   for (const [width, height] of [[360, 740], [1280, 800]]) {
     for (const theme of ["dark", "light"]) {
-      for (const state of ["blocked", "off", "hard_blocked"]) {
-        await open(width, height, theme, state);
-        await page.screenshot({ path: join(OUT, `issue-1107-${width}-${theme}-${state}.png`) });
+      for (const state of ["blocked", "off", "hard_blocked", "devices"]) {
+        // the lists are taller than a phone: a tall window for the whole card
+        await open(width, state === "devices" ? 1800 : height, theme, state);
+        const path = join(OUT, `issue-1107-${width}-${theme}-${state}.png`);
+        await (state === "devices" ? page.locator(".set-group", { hasText: "Bluetooth" }).last() : page).screenshot({ path });
       }
     }
   }

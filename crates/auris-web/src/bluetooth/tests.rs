@@ -2,23 +2,52 @@
 //!
 //! The fake answers like bluez 5.82 driven through a pipe: coloured prompt,
 //! coloured event tags, `Invalid argument show` for `power show` (#1107).
+//! Through stdin it leaves before bluez answers an action; with the command as
+//! arguments it waits for the answer and exits 0 or 1.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::{BluetoothHub, BtStatus};
 
-const MAC: &str = "58:4C:9A:01:02:03";
+pub(super) const MAC: &str = "58:4C:9A:01:02:03";
 const UNBLOCK: &str = "sudo rfkill unblock bluetooth";
 
 /// Flag files next to the script change its behaviour: `power.state`
-/// (yes|no|blocked), `stuck`, `agent-broken`, `no-adapter`, `no-daemon`,
-/// `old-bluez` (no `PowerState` line). Received commands go to `cmds.log`,
+/// (yes|no|blocked), `stuck`, `no-adapter`, `no-daemon`, `old-bluez` (no
+/// `PowerState` line); for actions `late`, `refuse`, `silent`, `forgotten`,
+/// `slow-<MAC>`; for the devices `devices` (their list) and `offline`.
+/// Received commands go to `cmds.log`, `answered` marks a successful action,
 /// the fake `/sys/class/rfkill` is the `rfkill` folder (see `Fake::radio`).
 const FAKE: &str = r#"#!/bin/sh
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ST="$DIR/power.state"
 [ -f "$ST" ] || echo no > "$ST"
+if [ $# -gt 0 ]; then
+  printf '%s\n' "$*" >> "$DIR/cmds.log"
+  [ "$1" = --agent ] && shift 2
+  if [ -f "$DIR/silent" ] || [ -f "$DIR/no-daemon" ] || [ -f "$DIR/slow-$2" ]; then
+    echo $$ > "$DIR/pid"
+    exec sleep 30
+  fi
+  [ -f "$DIR/late" ] && sleep 1
+  if [ -f "$DIR/forgotten" ]; then echo "Device $2 not available"; exit 1; fi
+  if [ "$1" = power ]; then
+    if [ "$(cat "$ST")" = blocked ]; then echo "Failed to set power on: org.bluez.Error.Blocked"; exit 1; fi
+    if [ -f "$DIR/stuck" ]; then echo "Failed to set power on: org.bluez.Error.Failed"; exit 1; fi
+    echo yes > "$ST"; echo "Changing power on succeeded"; exit 0
+  fi
+  if [ -f "$DIR/refuse" ]; then echo "Failed to $1: org.bluez.Error.Failed br-connection-page-timeout"; exit 1; fi
+  case "$1" in
+    pair) echo "Pairing successful" ;;
+    connect) echo "Connection successful" ;;
+    disconnect) echo "Successful disconnected" ;;
+    trust|untrust) echo "Changing $2 $1 succeeded" ;;
+    remove) echo "Device has been removed" ;;
+  esac
+  : > "$DIR/answered"
+  exit 0
+fi
 printf 'Waiting to connect to bluetoothd...'
 [ -f "$DIR/no-daemon" ] && { printf '\r\033[K'; exit 0; }
 printf '\r'
@@ -43,21 +72,9 @@ while IFS= read -r line; do
       printf '\tPowered: %s\n' "$powered"
       [ -f "$DIR/old-bluez" ] || printf '\tPowerState: %s\n' "$state"
       printf '\tDiscoverable: no\n\tPairable: no\n\tDiscovering: no\n\tRoles: central\n\tRoles: peripheral\nAdvertising Features:\n\tActiveInstances: 0x00 (0)\n' ;;
-    "power on")
-      if [ "$(cat "$ST")" = blocked ]; then
-        echo "Failed to set power on: org.bluez.Error.Blocked"
-      elif [ -f "$DIR/stuck" ]; then
-        echo "Failed to set power on: org.bluez.Error.Failed"
-      else
-        echo yes > "$ST"
-        echo "Changing power on succeeded"
-      fi ;;
-    "agent on"|default-agent)
-      if [ -f "$DIR/agent-broken" ] || [ "$(cat "$ST")" != yes ]; then
-        echo "Failed to register agent object"
-      else
-        echo "Agent registered"
-      fi ;;
+    "power on") [ "$(cat "$ST")" = blocked ] || [ -f "$DIR/stuck" ] || echo yes > "$ST" ;;
+    # bluetoothctl has already registered its own agent
+    "agent on"|default-agent) echo "Failed to register agent object" ;;
     "scan on")
       if [ "$(cat "$ST")" = yes ]; then
         echo "Discovery started"
@@ -67,23 +84,25 @@ while IFS= read -r line; do
         echo "Failed to start discovery: org.bluez.Error.NotReady"
       fi ;;
     "scan off") echo "Discovery stopped" ;;
-    devices) echo "Device 58:4C:9A:01:02:03 Eris Sub 8BT" ;;
-    "info "*) printf 'Device 58:4C:9A:01:02:03 (public)\n\tName: Eris Sub 8BT\n\tPaired: yes\n\tTrusted: yes\n\tConnected: yes\n\tUUID: Audio Sink        (0000110b-0000-1000-8000-00805f9b34fb)\n' ;;
-    "pair "*) echo "Pairing successful" ;;
-    "connect "*) echo "Connection successful" ;;
+    devices) cat "$DIR/devices" 2>/dev/null || echo "Device 58:4C:9A:01:02:03 Eris Sub 8BT" ;;
+    "info "*)
+      connected=yes; [ -f "$DIR/offline" ] && connected=no
+      printf 'Device %s (public)\n\tName: Eris Sub 8BT\n\tPaired: yes\n\tTrusted: yes\n\tConnected: %s\n\tUUID: Audio Sink        (0000110b-0000-1000-8000-00805f9b34fb)\n' "${line#info }" "$connected" ;;
+    "pair "*) echo "Attempting to pair with ${line#pair }" ;;
+    "connect "*) echo "Attempting to connect to ${line#connect }" ;;
   esac
 done
 printf '\033[0;94m[bluetoothctl]> \033[0m\r                           \r'
 "#;
 
-struct Fake {
-    dir: PathBuf,
+pub(super) struct Fake {
+    pub(super) dir: PathBuf,
     bin: PathBuf,
 }
 
 impl Fake {
     /// A fresh fake whose adapter is `power` (yes|no|blocked).
-    fn new(name: &str, power: &str) -> Self {
+    pub(super) fn new(name: &str, power: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("auris-bt-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -95,7 +114,7 @@ impl Fake {
         fake
     }
 
-    fn set(&self, flag: &str, content: &str) {
+    pub(super) fn set(&self, flag: &str, content: &str) {
         std::fs::write(self.dir.join(flag), content).unwrap();
     }
 
@@ -112,7 +131,7 @@ impl Fake {
         }
     }
 
-    fn hub(&self) -> std::sync::Arc<BluetoothHub> {
+    pub(super) fn hub(&self) -> std::sync::Arc<BluetoothHub> {
         let mut hub =
             BluetoothHub::with_bin_window(self.bin.to_str().unwrap(), Duration::from_millis(50));
         std::sync::Arc::get_mut(&mut hub)
@@ -121,7 +140,7 @@ impl Fake {
         hub
     }
 
-    fn commands(&self) -> String {
+    pub(super) fn commands(&self) -> String {
         std::fs::read_to_string(self.dir.join("cmds.log")).unwrap_or_default()
     }
 }
@@ -138,11 +157,11 @@ fn json(st: &BtStatus) -> serde_json::Value {
 }
 
 /// `ApiError` has no `Debug`: unwrap with its message.
-fn ok(r: crate::ApiResult<BtStatus>) -> BtStatus {
+pub(super) fn ok(r: crate::ApiResult<BtStatus>) -> BtStatus {
     r.unwrap_or_else(|e| panic!("{}", e.0))
 }
 
-fn message(r: crate::ApiResult<BtStatus>) -> String {
+pub(super) fn message(r: crate::ApiResult<BtStatus>) -> String {
     r.map(|_| ())
         .expect_err("the action must be refused")
         .0
@@ -214,6 +233,7 @@ async fn blocked_radio_on_old_bluez_is_refused_with_the_command_1107() {
     let hub = fake.hub();
     assert_eq!(json(&hub.refresh().await)["adapter_state"], "off");
     for (_, refused) in refusals(&hub).await {
+        assert!(refused.contains("is blocked by the system"), "{refused}");
         assert!(refused.contains(UNBLOCK), "{refused}");
     }
 }
@@ -359,11 +379,10 @@ async fn scan_reads_coloured_events_1107() {
 
 #[tokio::test]
 async fn scan_ignore_erreur_enregistrement_agent_542() {
-    // even with the adapter on, "Failed to register agent object" (another
-    // client holding the agent slot) must not fail the scan — the agent is
+    // even with the adapter on, "Failed to register agent object" (the fake
+    // always answers it to `agent on`) must not fail the scan — the agent is
     // only needed for pairing, not discovery
     let fake = Fake::new("agent", "yes");
-    fake.set("agent-broken", "");
     let st = ok(fake.hub().scan(true).await);
     assert!(
         st.found.iter().any(|d| d.name == "Eris Sub 8BT"),

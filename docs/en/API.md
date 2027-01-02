@@ -317,14 +317,22 @@ system sound server: a connected A2DP device is a cpal device named
 
 | Method | Route | Description |
 |---|---|---|
-| GET | `/api/bluetooth/status` | `{available, version, management, os, adapter_on, adapter_state, scanning, devices, found, bt_outputs, log, error}` — `adapter_state` (#1107) = `on`, `off`, `blocked`, `hard_blocked`, `absent` or `unknown` (see below), `devices` = paired devices (BlueZ `info`: paired/trusted/connected/A2DP), `found` = last scan, `bt_outputs` = BT audio outputs currently visible to cpal |
-| POST | `/api/bluetooth/scan` | `{"on": bool}` — powers the adapter on first (`power on`, then polls `show`, #542), then one-shot scan (~8 s window on), returns the fresh status with `found` |
+| GET | `/api/bluetooth/status` | `{available, version, management, os, adapter_on, adapter_state, scanning, devices, found, bt_outputs, log, error}` — `adapter_state` (#1107) = `on`, `off`, `blocked`, `hard_blocked`, `absent` or `unknown` (see below), `devices` = the devices BlueZ knows (`info`: paired/trusted/connected/A2DP), some only seen nearby: check `paired`, `found` = last scan, `bt_outputs` = BT audio outputs currently visible to cpal |
+| POST | `/api/bluetooth/scan` | `{"on": bool}` — powers the adapter on first (`power on`, #542), then one-shot scan (~8 s window on), returns the fresh status with `found` |
 | POST | `/api/bluetooth/pair` | `{"mac": "AA:BB:CC:DD:EE:FF"}` (400 if the MAC is malformed) — powers the adapter on first (#542) |
 | POST | `/api/bluetooth/connect` | `{"mac": …}` — A2DP connection, powers the adapter on first (#542) |
 | POST | `/api/bluetooth/disconnect` | `{"mac": …}` |
 | POST | `/api/bluetooth/trust` | `{"mac": …, "trusted": bool}` — trusted devices are reconnected at startup when `bluetooth.auto_connect` |
 | POST | `/api/bluetooth/remove` | `{"mac": …}` — forget the device |
 | POST | `/api/bluetooth/output` | `{"mac": …}` — maps the MAC to the matching audio output (`bluez_output.<MAC>.a2dp_sink` on Linux, WASAPI endpoint matched by name on Windows), selects it on the engine and persists it exactly like `POST /api/audio/device` (400 if no BT output matches) |
+
+`pair`, `connect`, `disconnect`, `trust` and `remove` wait for the answer of
+BlueZ (#1107): 200 means done, 400 `{"error"}` that it was refused (with the
+reason BlueZ gives) or got no answer within 45 s. A device seen by a scan is
+soon forgotten: the error then says to put it in pairing mode and search again.
+Without `bluetoothctl`, it names the package to install (`bluez`) or points to
+the settings of the system. The reconnection at startup tries all the trusted
+devices at once, and selects the preferred one only if it is connected.
 
 ### Adapter state and troubleshooting
 

@@ -202,7 +202,14 @@ async fn bt_connect_sans_bluetoothctl_400_34() {
         .unwrap();
     assert_eq!(resp.status(), 400);
     let body: serde_json::Value = resp.json().await.unwrap();
-    assert!(body["error"].as_str().unwrap().contains("bluetoothctl"));
+    // plain words: what to install, or where pairing is done (#1107)
+    let want = if cfg!(target_os = "linux") {
+        "install the `bluez` package"
+    } else {
+        "in the settings of the system"
+    };
+    let error = body["error"].as_str().unwrap();
+    assert!(error.contains(want), "{error}");
 }
 
 #[tokio::test]

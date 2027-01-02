@@ -2,11 +2,12 @@
 //!
 //! Management (scan / pair / trust / connect / disconnect / remove) is delegated
 //! to the BlueZ `bluetoothctl` CLI, driven as a child process with a scripted
-//! stdin — same pattern as librespot (#24). The binary is overridable via
-//! `AURIS_BLUETOOTHCTL_BIN` (mock in tests). When it is absent (e.g. Windows),
-//! the API still answers with `available: false`: pairing is then done in the
-//! OS settings and connected Bluetooth devices appear as regular audio
-//! outputs (`is_bluetooth` in `GET /api/audio/devices`).
+//! stdin — same pattern as librespot (#24). Actions (pair, connect…) are given
+//! as arguments instead, so that it waits for the answer (#1107). The binary is
+//! overridable via `AURIS_BLUETOOTHCTL_BIN` (mock in tests). When it is absent
+//! (e.g. Windows), the API still answers with `available: false`: pairing is
+//! then done in the OS settings and connected Bluetooth devices appear as
+//! regular audio outputs (`is_bluetooth` in `GET /api/audio/devices`).
 //!
 //! The audio itself flows through the system sound server: a connected A2DP
 //! device shows up as a cpal device named `bluez_output.<MAC>.a2dp_sink`
@@ -17,23 +18,27 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 
 use auris_core::{MutexExt, OutputMode, PlayerState, RwLockExt};
 
 use crate::{ApiResult, AppState, contain::OnDrop};
 
+#[cfg(all(test, not(windows)))]
+mod action_tests;
 mod adapter;
+mod ctl;
 mod parse;
 mod routes;
 #[cfg(all(test, not(windows)))]
 mod tests;
 
 pub use adapter::AdapterState;
+use ctl::output_text;
 use parse::{
-    clean, ctl_failed, is_mac, parse_devices, parse_found, parse_info, parse_version_line,
+    ctl_failed, is_mac, parse_devices, parse_found, parse_info, parse_version_line,
     resolve_output_name, strip_agent_errors,
 };
 pub(crate) use routes::router;
@@ -44,8 +49,12 @@ fn err(msg: impl Into<String>) -> crate::ApiError {
 
 const LOG_TAIL: usize = 200;
 const CTL_TIMEOUT_SECS: u64 = 20;
+/// bluez itself gives up on a pairing or a connection after about 30 s.
+const ACTION_LIMIT_SECS: u64 = 45;
 /// Default scan window when `POST /api/bluetooth/scan {"on": true}`.
 const SCAN_WINDOW_SECS: u64 = 8;
+const FORGOTTEN: &str =
+    "the system no longer knows this device. Put it in pairing mode, then search again.";
 
 /// A Bluetooth device as seen by BlueZ (`bluetoothctl devices` + `info`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,7 +99,7 @@ pub struct BtStatus {
     /// Why `adapter_on` is false (#1107).
     pub adapter_state: AdapterState,
     pub scanning: bool,
-    /// Known (paired) devices.
+    /// Devices bluez knows: ours (`paired`) and some only seen nearby.
     pub devices: Vec<BtDevice>,
     /// Devices seen during the last scan.
     pub found: Vec<BtDevice>,
@@ -116,6 +125,8 @@ pub struct BluetoothHub {
     scan_window: Duration,
     /// Where the kernel lists the radios (tests point it elsewhere).
     rfkill_dir: PathBuf,
+    /// How long an action may wait for bluez (tests shrink it).
+    action_limit: Duration,
 }
 
 fn push_log(log: &mut Vec<String>, line: String) {
@@ -147,6 +158,7 @@ impl BluetoothHub {
             bin: bin.to_string(),
             scan_window,
             rfkill_dir: PathBuf::from("/sys/class/rfkill"),
+            action_limit: Duration::from_secs(ACTION_LIMIT_SECS),
         })
     }
 
@@ -170,42 +182,6 @@ impl BluetoothHub {
         } else {
             "none".to_string()
         }
-    }
-
-    /// Runs `bluetoothctl` with a scripted stdin, returns combined output
-    /// without its terminal codes.
-    async fn run_ctl(&self, script: &str) -> ApiResult<String> {
-        let mut cmd = Command::new(&self.bin);
-        cmd.stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        let mut child = cmd.spawn().map_err(|e| {
-            err(format!(
-                "bluetoothctl `{}` non exécutable: {e} (installez bluez ou définissez AURIS_BLUETOOTHCTL_BIN)",
-                self.bin
-            ))
-        })?;
-        {
-            let mut stdin = child.stdin.take().unwrap();
-            stdin
-                .write_all(script.as_bytes())
-                .await
-                .map_err(|e| err(format!("bluetoothctl stdin: {e}")))?;
-            let _ = stdin.shutdown().await;
-        }
-        let waited = tokio::time::timeout(
-            Duration::from_secs(CTL_TIMEOUT_SECS),
-            child.wait_with_output(),
-        )
-        .await
-        .map_err(|_| err("bluetoothctl: timeout"))?
-        .map_err(|e| err(format!("bluetoothctl: {e}")))?;
-        Ok(clean(&format!(
-            "{}{}",
-            String::from_utf8_lossy(&waited.stdout),
-            String::from_utf8_lossy(&waited.stderr)
-        )))
     }
 
     async fn available(&self) -> bool {
@@ -243,7 +219,7 @@ impl BluetoothHub {
             error: None,
         };
         if let Err(e) = &version_out {
-            st.error = Some(format!("bluetoothctl indisponible: {e}"));
+            st.error = Some(e.to_string());
             push_log(&mut st.log, st.error.clone().unwrap());
         }
         if available {
@@ -291,17 +267,7 @@ impl BluetoothHub {
         self.power_on("scan").await?;
         self.inner.lock_or_recover().scanning = true;
         let scanning = OnDrop(|| self.inner.lock_or_recover().scanning = false);
-        let mut cmd = Command::new(&self.bin);
-        cmd.stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        let mut child = cmd.spawn().map_err(|e| {
-            err(format!(
-                "bluetoothctl `{}` non exécutable: {e} (installez bluez ou définissez AURIS_BLUETOOTHCTL_BIN)",
-                self.bin
-            ))
-        })?;
+        let mut child = self.command().spawn().map_err(|e| self.cannot_run(e))?;
         {
             let mut stdin = child.stdin.take().unwrap();
             stdin
@@ -320,11 +286,7 @@ impl BluetoothHub {
         .await
         .map_err(|_| err("bluetoothctl scan: timeout"))?
         .map_err(|e| err(format!("bluetoothctl scan: {e}")))?;
-        let text = clean(&format!(
-            "{}{}",
-            String::from_utf8_lossy(&waited.stdout),
-            String::from_utf8_lossy(&waited.stderr)
-        ));
+        let text = output_text(&waited);
         // agent registration errors are not fatal for discovery (#542): the
         // agent only serves pairing, another client may already hold the slot
         if let Some(f) = ctl_failed(&strip_agent_errors(&text)) {
@@ -347,16 +309,21 @@ impl BluetoothHub {
         let m = mac.trim().to_string();
         if !is_mac(&m) {
             return Err(err(format!(
-                "MAC invalide: `{mac}` (attendu AA:BB:CC:DD:EE:FF)"
+                "invalid MAC address `{mac}` (expected AA:BB:CC:DD:EE:FF)"
             )));
         }
         Ok(m)
     }
 
-    async fn ctl_simple(&self, script: &str, what: String) -> ApiResult<BtStatus> {
-        let out = self.run_ctl(script).await?;
-        if let Some(f) = ctl_failed(&out) {
-            return Err(err(format!("{what}: {f}")));
+    /// One action, then the fresh status.
+    async fn ctl_simple(&self, args: &[&str], what: String) -> ApiResult<BtStatus> {
+        if let Err(line) = self.act(args).await? {
+            let why = if line.contains("not available") {
+                FORGOTTEN
+            } else {
+                &line
+            };
+            return Err(err(format!("{what}: {why}")));
         }
         Ok(self.refresh().await)
     }
@@ -365,7 +332,7 @@ impl BluetoothHub {
         let m = Self::check_mac(mac)?;
         self.power_on(&format!("pair {m}")).await?;
         self.ctl_simple(
-            &format!("agent on\ndefault-agent\npair {m}\n"),
+            &["--agent", "NoInputNoOutput", "pair", &m],
             format!("pair {m}"),
         )
         .await
@@ -374,26 +341,25 @@ impl BluetoothHub {
     pub async fn connect(&self, mac: &str) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
         self.power_on(&format!("connect {m}")).await?;
-        self.ctl_simple(&format!("connect {m}\n"), format!("connect {m}"))
+        self.ctl_simple(&["connect", &m], format!("connect {m}"))
             .await
     }
 
     pub async fn disconnect(&self, mac: &str) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
-        self.ctl_simple(&format!("disconnect {m}\n"), format!("déconnexion {m}"))
+        self.ctl_simple(&["disconnect", &m], format!("disconnect {m}"))
             .await
     }
 
     pub async fn trust(&self, mac: &str, trusted: bool) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
         let verb = if trusted { "trust" } else { "untrust" };
-        self.ctl_simple(&format!("{verb} {m}\n"), format!("{verb} {m}"))
-            .await
+        self.ctl_simple(&[verb, &m], format!("{verb} {m}")).await
     }
 
     pub async fn remove(&self, mac: &str) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
-        self.ctl_simple(&format!("remove {m}\n"), format!("suppression {m}"))
+        self.ctl_simple(&["remove", &m], format!("remove {m}"))
             .await
     }
 
@@ -405,25 +371,35 @@ impl BluetoothHub {
         }
         // best effort: a fresh boot leaves the adapter off, trusted devices
         // can only reconnect once it is powered on (#542)
-        let _ = self.power_on("auto-connexion").await;
+        let _ = self.power_on("auto-connect").await;
         let devs = self.run_ctl("devices\n").await?;
-        let mut preferred_connected = false;
         let pref = s.settings.read_or_recover().bluetooth.preferred.clone();
-        for (mac, _n) in parse_devices(&devs) {
-            if let Ok(info) = self.run_ctl(&format!("info {mac}\n")).await {
-                let d = parse_info(&info, &mac);
-                if d.trusted && !d.connected {
-                    let _ = self.run_ctl(&format!("connect {mac}\n")).await;
-                }
-                if !pref.is_empty() && mac.eq_ignore_ascii_case(pref.trim()) {
-                    preferred_connected = true;
-                }
+        // all at once: a device out of reach must not hold back the others
+        let found = parse_devices(&devs).into_iter();
+        join_all(found.map(|(mac, _)| self.reconnect(s, mac, pref.trim()))).await;
+        Ok(())
+    }
+
+    /// Connects one trusted device, then selects it if it is the preferred one
+    /// and it is really connected (#1107).
+    async fn reconnect(&self, s: &AppState, mac: String, preferred: &str) {
+        let Ok(info) = self.run_ctl(&format!("info {mac}\n")).await else {
+            return;
+        };
+        let mut device = parse_info(&info, &mac);
+        if device.trusted && !device.connected {
+            match self.act(&["connect", &mac]).await {
+                Ok(Ok(())) => device.connected = true,
+                Ok(Err(why)) => tracing::warn!("Bluetooth auto-connect {mac}: {why}"),
+                Err(e) => tracing::warn!("Bluetooth auto-connect {mac}: {e}"),
             }
         }
-        if preferred_connected && !pref.trim().is_empty() {
-            let _ = self.set_output(s, &pref).await;
+        if device.connected
+            && mac.eq_ignore_ascii_case(preferred)
+            && let Err(e) = self.set_output(s, &mac).await
+        {
+            tracing::warn!("Bluetooth output {mac}: {e}");
         }
-        Ok(())
     }
 
     /// Selects the audio output corresponding to a Bluetooth MAC (#34):
@@ -447,9 +423,9 @@ impl BluetoothHub {
             .collect();
         let name = resolve_output_name(&devices, &m, bt_name.as_deref()).ok_or_else(|| {
             err(format!(
-                "sortie Bluetooth introuvable pour {m} (appareil connecté ?) — sorties BT: {}",
+                "no Bluetooth output for {m} (is the device connected?). Bluetooth outputs: {}",
                 if bt_names.is_empty() {
-                    "aucune".to_string()
+                    "none".to_string()
                 } else {
                     bt_names.join(", ")
                 }
