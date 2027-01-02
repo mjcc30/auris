@@ -237,6 +237,54 @@ fn power_control_actif_par_defaut_534() {
     assert!(!off.power_control);
 }
 
+/// #1195: a file written by an earlier Auris (toml 0.8), with keys we do not
+/// know: those are ignored, and dropped by a save.
+#[test]
+fn fichier_ecrit_par_toml_08_relu_a_l_identique_1195() {
+    let dir = tmp("toml08");
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = r#"port = 8080
+audio_device = "Enceintes d'été (Réalisation « Audio »)"
+cle_inconnue = "é"
+
+[[sources]]
+id = "nas"
+name = "Musique d'Élodie \"à trier\""
+kind = "local"
+path = 'D:\Musique\Éléments'
+enabled = true
+cle_inconnue = 1
+
+[settings.playback]
+max_volume = 70
+"#;
+    std::fs::write(dir.join("config.toml"), old).unwrap();
+
+    let check = |c: &AppConfig| {
+        assert_eq!(c.port, 8080);
+        assert_eq!(c.settings.playback.max_volume, 70);
+        assert_eq!(
+            c.audio_device.as_deref(),
+            Some("Enceintes d'été (Réalisation « Audio »)")
+        );
+        assert_eq!(c.sources.len(), 1);
+        assert_eq!(c.sources[0].name, "Musique d'Élodie \"à trier\"");
+        assert!(matches!(
+            &c.sources[0].kind,
+            auris_core::SourceKind::Local { path } if path == r"D:\Musique\Éléments"
+        ));
+    };
+    let loaded = AppConfig::load(Some(dir.clone())).unwrap();
+    check(&loaded);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("config.toml")).unwrap(),
+        old
+    );
+    AppConfig::update(&dir, |_| {}).unwrap();
+    check(&AppConfig::load(Some(dir.clone())).unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn load_sans_fichier_et_env() {
     let _env = TEST_ENV.write().unwrap_or_else(|e| e.into_inner());
