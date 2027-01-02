@@ -135,7 +135,7 @@ percent (`%20`) ou les espaces bruts dans le chemin.)
 
 Sous Linux, Auris pilote BlueZ avec `bluetoothctl` ; sous Windows, l'appairage
 se fait dans les réglages du système. Les routes sont décrites dans
-[la version anglaise](../en/API.md#bluetooth-output-34).
+[la version anglaise](../en/API.md).
 
 `GET /api/bluetooth/status` donne `adapter_on` et `adapter_state` (#1107).
 `adapter_on` ne vaut `true` que pour `on` ; pour les trois derniers états,
