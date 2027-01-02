@@ -94,10 +94,15 @@ impl BluetoothHub {
     /// Runs one action as arguments with stdin closed: `bluetoothctl` then
     /// waits for the answer of bluez (#1107). The inner error is the line that
     /// says why it failed, the outer one means there was no answer at all.
-    pub(super) async fn act(&self, args: &[&str]) -> ApiResult<Result<(), String>> {
+    pub(super) async fn act(
+        &self,
+        verb: &[&'static str],
+        mac: Option<&str>,
+    ) -> ApiResult<Result<(), String>> {
         let child = self
             .command()
-            .args(args)
+            .args(verb)
+            .args(mac)
             .stdin(Stdio::null())
             .spawn()
             .map_err(|e| self.cannot_run(e))?;

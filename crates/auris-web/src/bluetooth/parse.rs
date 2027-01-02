@@ -22,11 +22,22 @@ pub(crate) fn clean(out: &str) -> String {
     text
 }
 
+/// The six numbers of `AA:BB:CC:DD:EE:FF`, in either case, spaces around allowed.
+pub(crate) fn parse_mac(s: &str) -> Option<[u8; 6]> {
+    let mut mac = [0; 6];
+    let mut groups = s.trim().split(':');
+    for byte in &mut mac {
+        // `from_str_radix` alone would also take a sign (`+A`)
+        let g = groups
+            .next()
+            .filter(|g| g.len() == 2 && g.bytes().all(|b| b.is_ascii_hexdigit()))?;
+        *byte = u8::from_str_radix(g, 16).ok()?;
+    }
+    groups.next().is_none().then_some(mac)
+}
+
 pub(crate) fn is_mac(s: &str) -> bool {
-    let t = s.trim();
-    t.len() == 17
-        && t.split(':')
-            .all(|g| g.len() == 2 && g.chars().all(|c| c.is_ascii_hexdigit()))
+    parse_mac(s).is_some()
 }
 
 /// `58:4C:9A:01:02:03` -> `bluez_output.58_4C_9A_01_02_03.a2dp_sink`
@@ -244,6 +255,30 @@ mod tests {
         assert!(!is_mac("ZZ:4C:9A:01:02:03"));
         assert!(!is_mac("not a mac"));
         assert!(!is_mac(""));
+    }
+
+    #[test]
+    fn a_mac_is_rebuilt_from_its_six_numbers_1107() {
+        let checked = |s| crate::bluetooth::BluetoothHub::check_mac(s).ok();
+        assert_eq!(
+            checked(" aa:bb:0c:dd:ee:0f ").as_deref(),
+            Some("AA:BB:0C:DD:EE:0F")
+        );
+        for wrong in [
+            "+A:BB:CC:DD:EE:FF",
+            "-A:BB:CC:DD:EE:FF",
+            "AA:BB:CC:DD:EE",
+            "AA:BB:CC:DD:EE:FF:00",
+            "AA:BB:CC:DD:EE:F",
+            "AAA:B:CC:DD:EE:FF",
+            "GG:BB:CC:DD:EE:FF",
+            "AA-BB-CC-DD-EE-FF",
+            "AA:BB:CC:DD:EE:é",
+            "AA:BB:CC:DD:EE:FF;id",
+        ] {
+            assert!(!is_mac(wrong), "{wrong}");
+            assert_eq!(checked(wrong), None, "{wrong}");
+        }
     }
 
     #[test]

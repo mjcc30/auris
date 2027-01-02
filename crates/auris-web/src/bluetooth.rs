@@ -40,7 +40,7 @@ mod tests;
 pub use adapter::AdapterState;
 use ctl::output_text;
 use parse::{
-    ctl_failed, is_mac, parse_devices, parse_found, parse_info, resolve_output_name,
+    ctl_failed, parse_devices, parse_found, parse_info, parse_mac, resolve_output_name,
     strip_agent_errors,
 };
 pub(crate) use routes::router;
@@ -308,19 +308,25 @@ impl BluetoothHub {
         Ok(self.refresh().await)
     }
 
+    /// The address written again from its numbers: none of the text received
+    /// reaches the command line.
     fn check_mac(mac: &str) -> ApiResult<String> {
-        let m = mac.trim().to_string();
-        if !is_mac(&m) {
+        let Some(bytes) = parse_mac(mac) else {
             return Err(err(format!(
                 "invalid MAC address `{mac}` (expected AA:BB:CC:DD:EE:FF)"
             )));
-        }
-        Ok(m)
+        };
+        Ok(bytes.map(|b| format!("{b:02X}")).join(":"))
     }
 
     /// One action, then the fresh status.
-    async fn ctl_simple(&self, args: &[&str], what: String) -> ApiResult<BtStatus> {
-        if let Err(line) = self.act(args).await? {
+    async fn ctl_simple(
+        &self,
+        verb: &[&'static str],
+        mac: &str,
+        what: String,
+    ) -> ApiResult<BtStatus> {
+        if let Err(line) = self.act(verb, Some(mac)).await? {
             let why = if line.contains("not available") {
                 FORGOTTEN
             } else {
@@ -335,7 +341,8 @@ impl BluetoothHub {
         let m = Self::check_mac(mac)?;
         self.power_on(&format!("pair {m}")).await?;
         self.ctl_simple(
-            &["--agent", "NoInputNoOutput", "pair", &m],
+            &["--agent", "NoInputNoOutput", "pair"],
+            &m,
             format!("pair {m}"),
         )
         .await
@@ -344,25 +351,25 @@ impl BluetoothHub {
     pub async fn connect(&self, mac: &str) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
         self.power_on(&format!("connect {m}")).await?;
-        self.ctl_simple(&["connect", &m], format!("connect {m}"))
+        self.ctl_simple(&["connect"], &m, format!("connect {m}"))
             .await
     }
 
     pub async fn disconnect(&self, mac: &str) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
-        self.ctl_simple(&["disconnect", &m], format!("disconnect {m}"))
+        self.ctl_simple(&["disconnect"], &m, format!("disconnect {m}"))
             .await
     }
 
     pub async fn trust(&self, mac: &str, trusted: bool) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
         let verb = if trusted { "trust" } else { "untrust" };
-        self.ctl_simple(&[verb, &m], format!("{verb} {m}")).await
+        self.ctl_simple(&[verb], &m, format!("{verb} {m}")).await
     }
 
     pub async fn remove(&self, mac: &str) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
-        self.ctl_simple(&["remove", &m], format!("remove {m}"))
+        self.ctl_simple(&["remove"], &m, format!("remove {m}"))
             .await
     }
 
@@ -392,7 +399,7 @@ impl BluetoothHub {
         };
         let mut device = parse_info(&info, &mac);
         if device.trusted && !device.connected {
-            match self.act(&["connect", &mac]).await {
+            match self.act(&["connect"], Some(&mac)).await {
                 Ok(Ok(())) => device.connected = true,
                 Ok(Err(why)) => tracing::warn!("Bluetooth auto-connect {mac}: {why}"),
                 Err(e) => tracing::warn!("Bluetooth auto-connect {mac}: {e}"),
