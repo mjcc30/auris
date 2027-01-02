@@ -63,7 +63,7 @@ Timeout par défaut 10 s ; processus tué si non conforme (pas de JSON valide).
 
 - Processus fils avec env nettoyé (pas de secrets du cœur), répertoire de travail
   `<data_dir>/plugins/<id>/`.
-- Pas d'accès direct à la base sled ni au réseau du cœur ; le réseau est laissé
+- Pas d'accès direct à la base ni au réseau du cœur ; le réseau est laissé
   au plugin (il en a besoin) mais journalisé (dns/logs) en mode debug.
 - Taille max message : 8 Mo. Un plugin qui déborde est désactivé.
 

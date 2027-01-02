@@ -23,6 +23,23 @@ Every build is published only after a maintainer approves the run: the
 publishing job runs in the `release` GitHub environment, which has a required
 reviewer (#593). A merge on `main` therefore never reaches installs on its own.
 
+## First start after the change of database (#1166)
+
+Auris up to 0.9.1 keeps its library in the `library/` folder. The first start of a
+newer one copies it to a new database, `library.sqlite`, before the interface
+answers. Nothing is asked.
+
+- It needs free space of three times the size of `library/`, plus 64 MB. With less,
+  Auris goes on with the old database, says so in the log, and tries again at the
+  next start.
+- The old folder is not changed, and is kept for two releases.
+- Going back to an older version: it opens the old folder, so the library is as it was
+  before the update. It does not see what was changed since, such as new favorites.
+  Updated again, Auris shows its own library, without what the older version changed,
+  and says so in the log.
+- To take your favorites, playlists, ratings and history from one to the other, use
+  **Settings → Backup**, which works in both directions.
+
 ## First start after the cover change (#935)
 
 After the update that contains

@@ -32,7 +32,7 @@ crates/auris        CLI (clap) + wiring (config, démarrage, arrêt propre)
 crates/auris-core   modèles, erreurs, événements
 crates/auris-sources  backends: local, SMB2/3, HTTP(S) range, UPnP/DLNA
 crates/auris-player   décodage + moteur de lecture + sortie audio (cpal)
-crates/auris-store    port de stockage : adaptateur sled (utilisé), SQLite (désactivé par défaut)
+crates/auris-store    port de stockage : adaptateur SQLite (utilisé), sled (anciennes bibliothèques)
 crates/auris-library  index embarqué (par auris-store), scan, recherche
 crates/auris-web      API REST v1 + WebSocket + UI embarquée
 crates/auris-updater  self-update GitHub
@@ -89,7 +89,14 @@ fichier (local/SMB/HTTP/UPnP) -> SeekRead -> décodeur -> ringbuf -> callback cp
 
 ## 6. Bibliothèque
 
-- Index embarqué **sled** dans `<data_dir>/library/` (pas de serveur externe).
+- Index embarqué **SQLite**, `<data_dir>/library.sqlite` (pas de serveur externe).
+  La bibliothèque d'un Auris jusqu'à 0.9.1, sur sled, est convertie au premier
+  démarrage : il faut en espace libre trois fois la taille de `library/`, plus 64 Mo.
+  Sans cette place, ou sur un disque où SQLite ne peut pas servir, Auris continue avec
+  sled, le dit dans le journal et réessaie au démarrage suivant.
+- L'ancien dossier `library/` est conservé pendant deux versions. Un Auris plus
+  ancien que l'on réinstalle l'ouvre : il ne voit pas ce qui a changé depuis la
+  conversion.
 - Scan incrémental des sources, probe des métadonnées (titre, artiste, album,
   piste, disque, année, genre, durée, pochette embarquée).
 - Agrégation albums/artistes, recherche plein texte (titre/artiste/album/genre).
@@ -134,13 +141,12 @@ processus externe parlant JSON-RPC 2.0 sur stdio. Spec complète :
 ```
 <data_dir>/            (défaut: ~/.local/share/auris, /var/lib/auris en service)
 ├── config.toml        sources, DAC, volume, préférences (permissions 600)
-├── library/           base sled
 ├── library-covers/    images de la bibliothèque, un fichier chacune
-├── library.sqlite     base SQLite, seulement avec AURIS_LIBRARY_STORE=sqlite
-│                      (désactivé par défaut, voir l'ADR-0004) ; pendant
-│                      qu'Auris tourne, aussi library.sqlite-wal et
-│                      library.sqlite-shm
+├── library.sqlite     base SQLite de la bibliothèque (voir l'ADR-0004), avec
+│                      library.sqlite-wal et library.sqlite-shm : pour copier la
+│                      base, arrêter Auris et les prendre tous
 ├── library.lock       tient un second Auris à l'écart de library.sqlite
+├── library/           base sled d'un Auris plus ancien, gardée après la conversion
 ├── library-convert/   seulement pendant la conversion depuis sled
 ├── plugins/           plugins installés
 └── cache/             pochettes, jaquettes
