@@ -60,7 +60,12 @@ impl BluetoothHub {
             child.wait_with_output(),
         )
         .await
-        .map_err(|_| err("bluetoothctl: timeout"))?
+        // without bluetoothd the real tool waits for it, whatever the command
+        .map_err(|_| {
+            err(format!(
+                "bluetoothctl gave no answer within {CTL_TIMEOUT_SECS} s: check that bluetoothd is running (`systemctl status bluetooth`)."
+            ))
+        })?
         .map_err(|e| err(format!("bluetoothctl: {e}")))?;
         Ok(output_text(&waited))
     }

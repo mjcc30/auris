@@ -94,7 +94,7 @@ async fn an_action_that_never_answers_is_stopped_1107() {
 
 #[tokio::test]
 async fn a_silent_bluetoothd_does_not_hold_pair_1107() {
-    // `power on` given as an argument never returns without bluetoothd
+    // `power on` is not sent to a service that does not answer `show`
     let fake = Fake::new("no-daemon-pair", "no");
     fake.set("no-daemon", "");
     let started = Instant::now();

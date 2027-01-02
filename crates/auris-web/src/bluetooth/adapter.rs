@@ -121,7 +121,7 @@ impl BluetoothHub {
     /// Powers the adapter on. `power on` given as an argument answers once
     /// bluez is done (#1107). Never unblocks a blocked radio.
     pub(super) async fn power_on(&self, what: &str) -> ApiResult<()> {
-        // `show` answers at once even without bluetoothd, `power on` does not
+        // read first: no `power on` without an adapter or a service that answers
         let mut state = self.adapter_state().await?;
         if state == AdapterState::Off {
             match self.act(&["power", "on"]).await? {
