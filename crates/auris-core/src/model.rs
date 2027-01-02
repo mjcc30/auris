@@ -601,13 +601,13 @@ pub struct PlayerState {
     /// station sends no `Artist - Title` pair.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_track: Option<StreamTrack>,
-    /// Copy actually played when the current track is a `spotify:` URI
-    /// (#833), read from the match memory; absent for every other track.
+    /// Copy actually played for a Spotify (#833) or Deezer (#1217) track,
+    /// read from the match memory; absent for every other track.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved: Option<ResolvedSource>,
 }
 
-/// How the played copy of a Spotify track was found (#833).
+/// How the played copy of a Spotify or Deezer track was found (#833).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ResolvedOrigin {
@@ -618,8 +618,8 @@ pub enum ResolvedOrigin {
     Chosen,
 }
 
-/// Copy actually played for a `spotify:` track (#833): where the stream
-/// comes from. Plain reads of the match memory, never a network search.
+/// Copy actually played for a Spotify or Deezer track (#833): where the
+/// stream comes from. Plain reads of the match memory, never a network search.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResolvedSource {
     /// URI of the copy actually played, e.g. `src://yt/video/<id>`.

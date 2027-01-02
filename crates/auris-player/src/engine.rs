@@ -93,7 +93,7 @@ pub enum Command {
 /// Callback uri -> loudness normalization gain (None = no gain).
 pub type LoudnessLookup = Arc<dyn Fn(&str) -> Option<f32> + Send + Sync>;
 
-/// Callback spotify uri -> copy actually played (#833). Installed by the
+/// Callback track uri -> copy actually played (#833). Installed by the
 /// web layer, which reads the match memory (chosen copy, then search
 /// cache): plain reads, no network — cheap enough for the 500 ms clock.
 pub type ResolvedLookup = Arc<dyn Fn(&str) -> Option<ResolvedSource> + Send + Sync>;

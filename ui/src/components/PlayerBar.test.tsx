@@ -333,4 +333,11 @@ describe("badge de la copie résolue d'un titre Spotify (#833)", () => {
     const html = renderBar({ ...base, resolved }, { sources });
     expect(html).not.toContain("src-badge");
   });
+
+  it("shows the badge of the copy of a Deezer title (#1217)", () => {
+    const deezerTrack: Track = { ...track, id: "dz1", uri: "src://dz/track/1", source_id: "dz", format: null };
+    const html = renderBar({ ...base, current: deezerTrack, resolved }, { sources: [...sources, { id: "dz", name: "My Deezer", enabled: true, kind: "deezer" }] });
+    expect(html).toContain("src-badge");
+    expect(html).toContain("Deezer → Internet Archive (copie trouvée)");
+  });
 });
