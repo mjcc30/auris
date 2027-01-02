@@ -5,10 +5,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { AudioDevice, Settings } from "../api";
+import type { AudioDevice, BtStatus, Settings } from "../api";
 import { deviceOptionLabel } from "../components/PlayerBar";
 
 import { BluetoothCard } from "./Settings";
+import { BluetoothStateRow } from "./settings/BluetoothCard";
 
 const settings = {
   bluetooth: { enabled: true, auto_connect: true, preferred: "58:4C:9A:01:02:03" },
@@ -26,6 +27,51 @@ describe("BluetoothCard (#34)", () => {
     expect(html).toContain("Bluetooth");
     expect(html).toContain("AA:BB:CC:DD:EE:FF"); // placeholder MAC préféré
     expect(html).toContain("58:4C:9A:01:02:03"); // valeur préférée rendue
+  });
+});
+
+describe("BluetoothStateRow: adapter state (#1107)", () => {
+  const status = (adapter_state: BtStatus["adapter_state"], more: Partial<BtStatus> = {}): BtStatus => ({
+    available: true, version: "5.82", management: "bluetoothctl", os: "linux", adapter_on: adapter_state === "on",
+    adapter_state, scanning: false, devices: [], found: [], bt_outputs: [], log: [], error: null, ...more,
+  });
+  const row = (st: BtStatus) => renderToStaticMarkup(<BluetoothStateRow st={st} enabled busy={false} onScan={() => {}} />);
+
+  it("is green only when the adapter is on", () => {
+    expect(row(status("on"))).toContain("pill ok");
+    expect(row(status("on"))).toContain("bluetoothctl 5.82");
+    for (const state of ["off", "blocked", "absent", "unknown"] as const) {
+      expect(row(status(state, { error: state === "off" ? null : "why" }))).not.toContain("pill ok");
+    }
+  });
+
+  it("gives the command when the system blocks the radio", () => {
+    const html = row(status("blocked", { error: "why" }));
+    expect(html).toContain("sudo rfkill unblock bluetooth");
+    expect(html).toContain("Bloqué par le système");
+    expect(row(status("off"))).not.toContain("rfkill");
+  });
+
+  it("does not promise the command for a hardware switch", () => {
+    const html = row(status("hard_blocked", { error: "why" }));
+    expect(html).toContain("interrupteur");
+    expect(html).not.toContain("rfkill");
+    expect(html).toContain("pill warn");
+    expect(html).toMatch(/<button[^>]*disabled=""/);
+  });
+
+  it("offers a scan only when it can work", () => {
+    const disabled = /<button[^>]*disabled=""/;
+    expect(row(status("on"))).not.toMatch(disabled);
+    expect(row(status("off"))).not.toMatch(disabled);
+    expect(row(status("unknown"))).not.toMatch(disabled);
+    expect(row(status("blocked"))).toMatch(disabled);
+    expect(row(status("absent"))).toMatch(disabled);
+  });
+
+  it("says when there is no adapter or no service", () => {
+    expect(row(status("absent"))).toContain("Aucun adaptateur Bluetooth");
+    expect(row(status("unknown"))).toContain("bluetoothd");
   });
 });
 

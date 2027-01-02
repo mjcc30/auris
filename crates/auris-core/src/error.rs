@@ -32,6 +32,9 @@ pub enum AurisError {
     /// Nothing to put in the queue, the message is meant for the user (#1134).
     #[error("{0}")]
     Unplayable(String),
+    /// From the Bluetooth output, the message is meant for the user (#1107).
+    #[error("{0}")]
+    Bluetooth(String),
     #[error("erreur de mise a jour: {0}")]
     Update(String),
     #[error("io: {0}")]

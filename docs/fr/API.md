@@ -131,6 +131,33 @@ percent (`%20`) ou les espaces bruts dans le chemin.)
 | POST | `/api/system/reboot` | redémarre la machine (`power_control`, actif par défaut #534 ; 403 si `false` explicite) |
 | POST | `/api/system/shutdown` | éteint la machine (`power_control`, actif par défaut #534 ; 403 si `false` explicite) |
 
+## Sortie Bluetooth (#34)
+
+Sous Linux, Auris pilote BlueZ avec `bluetoothctl` ; sous Windows, l'appairage
+se fait dans les réglages du système. Les routes sont décrites dans
+[la version anglaise](../en/API.md).
+
+`GET /api/bluetooth/status` donne `adapter_on` et `adapter_state` (#1107), lus
+avec `bluetoothctl show` et, sous Linux, `/sys/class/rfkill` (sans `sudo`).
+`adapter_on` ne vaut `true` que pour `on` ; pour les quatre derniers états,
+`error` dit le problème, et le scan, l'appairage et la connexion répondent 400
+avec le même message.
+
+| `adapter_state` | Signification | Que faire |
+|---|---|---|
+| `on` | l'adaptateur est allumé | rien |
+| `off` | éteint | rien : le scan, l'appairage et la connexion l'allument |
+| `blocked` | le système bloque la radio (`PowerState: off-blocked`, ou blocage logiciel rfkill) | lancer une fois `sudo rfkill unblock bluetooth` sur la machine. Auris ne lance jamais `sudo` et ne débloque jamais la radio lui-même |
+| `hard_blocked` | un interrupteur ou un bouton physique bloque la radio (blocage matériel rfkill) | réactiver la radio avec lui : `rfkill unblock` ne peut pas lever ce blocage |
+| `absent` | aucun contrôleur (`No default controller available`) | vérifier l'adaptateur avec `bluetoothctl list` |
+| `unknown` | `bluetoothctl` n'a rien répondu (aussi la valeur quand `available` vaut `false`) | vérifier `systemctl status bluetooth` |
+
+Avec les versions de BlueZ sans ligne `PowerState` (5.66 et 5.72 par défaut),
+le blocage vient de rfkill. `show` ne nomme pas l'adaptateur qu'il décrit : avec
+plusieurs adaptateurs Bluetooth, un blocage n'est signalé que s'ils sont tous
+bloqués ; le scan, l'appairage et la connexion le disent quand même si
+`power on` est refusé.
+
 ## Réglages (menu « Réglages » façon Volumio Nova)
 
 | Méthode | Route | Description |

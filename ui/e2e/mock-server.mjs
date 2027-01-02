@@ -97,7 +97,7 @@ let mockLibrary = null; // #1059: { artists, albums }, set by POST /api/__test/m
 // check-mock-routes.mjs : 100 % des routes /api/* du backend ont un handler).
 const DIR_STATION_MOCK = { id: "radio-live", name: "Radio Test", url: "http://stream.radio.test/live", favicon: "", bitrate: 128, codec: "mp3", tags: "test", country: "FR", votes: 10 };
 const RIP_IDLE = { whipper_available: false, whipper_version: "", phase: "idle", device: null, progress: 0, current_track: 0, total_tracks: 0, toc: [], output_dir: null, log: [], error: null };
-const BT_IDLE = { available: false, version: "", management: "none", os: "linux", adapter_on: false, scanning: false, devices: [], found: [], bt_outputs: [], log: [], error: null };
+const BT_IDLE = { available: false, version: "", management: "none", os: "linux", adapter_on: false, adapter_state: "unknown", scanning: false, devices: [], found: [], bt_outputs: [], log: [], error: null };
 let remoteState = REMOTE_DEFAULT; // #850 : surchargeable via POST /api/__test/remote-access
 let mpdError = null; // #1087: POST /api/__test/music-apps
 let btState = BT_IDLE; // #34 : surchargeable via POST /api/__test/mock-bluetooth

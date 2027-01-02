@@ -317,14 +317,35 @@ system sound server: a connected A2DP device is a cpal device named
 
 | Method | Route | Description |
 |---|---|---|
-| GET | `/api/bluetooth/status` | `{available, version, management, os, adapter_on, scanning, devices, found, bt_outputs, log, error}` — `devices` = paired devices (BlueZ `info`: paired/trusted/connected/A2DP), `found` = last scan, `bt_outputs` = BT audio outputs currently visible to cpal |
-| POST | `/api/bluetooth/scan` | `{"on": bool}` — powers the adapter on first (`power on`, then polls `power show`, #542), then one-shot scan (~8 s window on), returns the fresh status with `found` |
+| GET | `/api/bluetooth/status` | `{available, version, management, os, adapter_on, adapter_state, scanning, devices, found, bt_outputs, log, error}` — `adapter_state` (#1107) = `on`, `off`, `blocked`, `hard_blocked`, `absent` or `unknown` (see below), `devices` = paired devices (BlueZ `info`: paired/trusted/connected/A2DP), `found` = last scan, `bt_outputs` = BT audio outputs currently visible to cpal |
+| POST | `/api/bluetooth/scan` | `{"on": bool}` — powers the adapter on first (`power on`, then polls `show`, #542), then one-shot scan (~8 s window on), returns the fresh status with `found` |
 | POST | `/api/bluetooth/pair` | `{"mac": "AA:BB:CC:DD:EE:FF"}` (400 if the MAC is malformed) — powers the adapter on first (#542) |
 | POST | `/api/bluetooth/connect` | `{"mac": …}` — A2DP connection, powers the adapter on first (#542) |
 | POST | `/api/bluetooth/disconnect` | `{"mac": …}` |
 | POST | `/api/bluetooth/trust` | `{"mac": …, "trusted": bool}` — trusted devices are reconnected at startup when `bluetooth.auto_connect` |
 | POST | `/api/bluetooth/remove` | `{"mac": …}` — forget the device |
 | POST | `/api/bluetooth/output` | `{"mac": …}` — maps the MAC to the matching audio output (`bluez_output.<MAC>.a2dp_sink` on Linux, WASAPI endpoint matched by name on Windows), selects it on the engine and persists it exactly like `POST /api/audio/device` (400 if no BT output matches) |
+
+### Adapter state and troubleshooting
+
+Auris reads `bluetoothctl show` and, on Linux, `/sys/class/rfkill` (no `sudo`
+needed). `adapter_on` is `true` only for `on`; for the last four states below,
+`error` says what is wrong and scan, pair and connect answer 400 with the same
+message.
+
+| `adapter_state` | Meaning | What to do |
+|---|---|---|
+| `on` | the adapter is powered | nothing |
+| `off` | powered off | nothing: scan, pair and connect power it on |
+| `blocked` | the system blocks the radio (`PowerState: off-blocked`, or an rfkill soft block) | run `sudo rfkill unblock bluetooth` once on the machine. Auris never runs `sudo` and never unblocks the radio itself |
+| `hard_blocked` | a physical switch or button blocks the radio (rfkill hard block) | turn the radio back on with it: `rfkill unblock` cannot lift it |
+| `absent` | no controller (`No default controller available`) | check the adapter with `bluetoothctl list` |
+| `unknown` | `bluetoothctl` got no answer (also the value when `available` is `false`) | check `systemctl status bluetooth` |
+
+BlueZ versions that print no `PowerState` line (5.66 and 5.72 by default) leave
+the block to rfkill. `show` does not name the adapter it describes, so with
+several Bluetooth adapters a block is only reported when all of them are
+blocked; scan, pair and connect still say it when `power on` is refused.
 
 ## "Play here" (browser output)
 

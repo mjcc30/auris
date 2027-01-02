@@ -6,6 +6,62 @@ import { t } from "../../i18n";
 import { SetRow, type UpdateSettingsFn } from "./primitives";
 import type { Say } from "../../components/Toast";
 
+/** State of the adapter and the scan button. Only a powered adapter is green (#1107). */
+export function BluetoothStateRow({ st, enabled, busy, onScan }: {
+  st: BtStatus | null;
+  enabled: boolean;
+  busy: boolean;
+  onScan: () => void;
+}) {
+  const state = st?.available ? st.adapter_state : null;
+  const dead = state === "blocked" || state === "hard_blocked" || state === "absent"; // a scan cannot work
+  const pill = {
+    on: t("Adaptateur allumé"),
+    off: t("Adaptateur éteint"),
+    blocked: t("Bloqué par le système"),
+    hard_blocked: t("Bloqué par un interrupteur"),
+    absent: t("Aucun adaptateur"),
+    unknown: t("État inconnu"),
+  };
+
+  let desc: React.ReactNode = t("Chargement…");
+  if (st && !state) {
+    desc = st.management === "os"
+      ? t("Gestion Bluetooth par le système : appairez dans les réglages de l'OS, les périphériques connectés apparaissent comme sorties audio (barre de lecture).")
+      : t("bluetoothctl introuvable — installez bluez (Linux) ou définissez AURIS_BLUETOOTHCTL_BIN.");
+  } else if (state === "blocked") {
+    desc = (
+      <>
+        {t("Le système bloque la radio Bluetooth. Lancez une fois cette commande sur la machine d'Auris, puis réessayez :")}
+        {" "}<code style={{ userSelect: "all" }}>sudo rfkill unblock bluetooth</code>
+      </>
+    );
+  } else if (state === "hard_blocked") {
+    desc = t("Un interrupteur ou un bouton bloque la radio Bluetooth sur la machine d'Auris. Réactivez la radio avec lui, puis réessayez.");
+  } else if (state === "absent") {
+    desc = t("Aucun adaptateur Bluetooth sur la machine d'Auris.");
+  } else if (state === "unknown") {
+    desc = t("Le service Bluetooth ne répond pas : vérifiez que bluetoothd tourne.");
+  } else if (st && state) {
+    desc = `bluetoothctl ${st.version} · ${pill[state]}`;
+  }
+
+  return (
+    <SetRow label={t("État")} desc={desc}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        {st && (
+          <span className={`pill ${state === "on" ? "ok" : state === "off" ? "" : state || st.error ? "warn" : ""}`}>
+            {state ? pill[state] : t("Indisponible")}
+          </span>
+        )}
+        <button className="btn sm" disabled={!enabled || !state || dead || busy} onClick={onScan}>
+          <Icon name="search" size={16} /> {st?.scanning ? t("Arrêter le scan") : t("Rechercher des appareils")}
+        </button>
+      </div>
+    </SetRow>
+  );
+}
+
 // Bluetooth A2DP audio output card (BlueZ bluetoothctl / OS audio endpoints, #34).
 export function BluetoothCard({ settings, updateSettings, say }: {
   settings: Settings;
@@ -36,42 +92,23 @@ export function BluetoothCard({ settings, updateSettings, say }: {
     finally { setBusy(""); load(); }
   };
 
-  const mgmt = !st
-    ? t("Chargement…")
-    : !st.available
-      ? st.management === "os"
-        ? "Gestion Bluetooth par le système : appairez dans les réglages de l'OS, les périphériques connectés apparaissent comme sorties audio (barre de lecture)."
-        : "bluetoothctl introuvable — installez bluez (Linux) ou définissez AURIS_BLUETOOTHCTL_BIN."
-      : `bluetoothctl ${st.version} · adaptateur ${st.adapter_on ? "allumé" : "éteint"}`;
-
   return (
     <section className="set-card">
       <h2>{t("Bluetooth")} — {t("Sortie audio")}</h2>
-      <SetRow label={t("Sortie Bluetooth")} desc="Sortir le son vers un casque / une enceinte Bluetooth (profil A2DP).">
+      <SetRow label={t("Sortie Bluetooth")} desc={t("Sortir le son vers un casque / une enceinte Bluetooth (profil A2DP).")}>
         <Switch checked={bt.enabled} label={t("Sortie Bluetooth")} onChange={(v) => set("enabled", v)} />
       </SetRow>
-      <SetRow label={t("Reconnexion automatique")} desc="Reconnecter au démarrage les appareils Bluetooth de confiance (Linux/BlueZ).">
+      <SetRow label={t("Reconnexion automatique")} desc={t("Reconnecter au démarrage les appareils Bluetooth de confiance (Linux/BlueZ).")}>
         <Switch checked={bt.auto_connect} label={t("Reconnexion automatique")} onChange={(v) => set("auto_connect", v)} />
       </SetRow>
-      <SetRow label={t("Périphérique préféré")} desc="MAC (AA:BB:CC:DD:EE:FF, Linux) ou fragment du nom (Windows). Vide = aucun.">
+      <SetRow label={t("Périphérique préféré")} desc={t("MAC (AA:BB:CC:DD:EE:FF, Linux) ou fragment du nom (Windows). Vide = aucun.")}>
         <input type="text" value={bt.preferred} placeholder="AA:BB:CC:DD:EE:FF" style={{ width: 220 }}
           onChange={(e) => set("preferred", e.target.value)} />
       </SetRow>
-      <SetRow label={t("État")} desc={mgmt}>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          {st && (
-            <span className={`pill ${st.error ? "warn" : st.available ? "ok" : ""}`}>
-              {st.available ? (st.adapter_on ? t("Adaptateur allumé") : t("Adaptateur éteint")) : t("Indisponible")}
-            </span>
-          )}
-          <button className="btn sm" disabled={!bt.enabled || !st?.available || busy !== ""}
-            onClick={() => run(st?.scanning ? t("Arrêter le scan") : t("Rechercher des appareils"), () => api.bluetoothScan(!st?.scanning))}>
-            <Icon name="search" size={16} /> {st?.scanning ? t("Arrêter le scan") : t("Rechercher des appareils")}
-          </button>
-        </div>
-      </SetRow>
+      <BluetoothStateRow st={st} enabled={bt.enabled} busy={busy !== ""}
+        onScan={() => run(st?.scanning ? t("Arrêter le scan") : t("Rechercher des appareils"), () => api.bluetoothScan(!st?.scanning))} />
       {st && st.found.length > 0 && (
-        <SetRow label={t("Appareils détectés")} desc="Résultats du dernier scan Bluetooth.">
+        <SetRow label={t("Appareils détectés")} desc={t("Résultats du dernier scan Bluetooth.")}>
           <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
             {st.found.map((d) => (
               <div key={d.mac} style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -83,7 +120,7 @@ export function BluetoothCard({ settings, updateSettings, say }: {
         </SetRow>
       )}
       {st && st.devices.length > 0 && (
-        <SetRow label={t("Appareils connus")} desc="Appareils appairés (BlueZ).">
+        <SetRow label={t("Appareils connus")} desc={t("Appareils appairés (BlueZ).")}>
           <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
             {st.devices.map((d) => (
               <div key={d.mac} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -106,7 +143,7 @@ export function BluetoothCard({ settings, updateSettings, say }: {
         </SetRow>
       )}
       {st && st.bt_outputs.length > 0 && (
-        <SetRow label={t("Sorties Bluetooth")} desc="Sorties audio Bluetooth connectées (aussi dans la barre de lecture).">
+        <SetRow label={t("Sorties Bluetooth")} desc={t("Sorties audio Bluetooth connectées (aussi dans la barre de lecture).")}>
           <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
             {st.bt_outputs.map((o) => (
               <div key={o.name} style={{ display: "flex", gap: 8, alignItems: "center" }}>
