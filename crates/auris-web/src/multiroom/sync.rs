@@ -11,13 +11,67 @@ fn best_of(samples: &[(i64, u64)]) -> Option<(i64, u64)> {
     samples.iter().min_by_key(|(_, rtt)| *rtt).copied()
 }
 
+/// Sends a request to a peer: a `POST` of `command`, or a `GET` without one.
+/// When the peer asks for it, the request is sent again with the proof that
+/// both have the same access token (#991). Returns the answer and when the
+/// request that got it was sent, or why it failed, in words for the user.
+async fn ask_peer(
+    state: &AppState,
+    client: &reqwest::Client,
+    peer: &PeerInfo,
+    path: &str,
+    command: Option<&Receive>,
+) -> Result<(reqwest::Response, i64), String> {
+    let (method, timeout) = match command {
+        Some(_) => (reqwest::Method::POST, 5),
+        None => (reqwest::Method::GET, 3),
+    };
+    let body = match command {
+        Some(r) => serde_json::to_vec(r).map_err(|e| e.to_string())?,
+        None => Vec::new(),
+    };
+    let mut proof = None;
+    loop {
+        let mut req = client
+            .request(method.clone(), format!("{}{path}", peer.base))
+            .timeout(Duration::from_secs(timeout))
+            .header("content-type", "application/json")
+            .body(body.clone());
+        if let Some(proof) = &proof {
+            req = req.header("authorization", proof);
+        }
+        let sent = now_ms() as i64;
+        let resp = req.send().await.map_err(|_| "no answer")?;
+        if resp.status().is_success() {
+            return Ok((resp, sent));
+        }
+        if resp.status() != reqwest::StatusCode::UNAUTHORIZED {
+            return Err(format!("error {}", resp.status().as_u16()));
+        }
+        if proof.is_some() {
+            return Err("it has a different access token: set the same one on both".into());
+        }
+        let Some(token) = crate::auth::configured_token(state) else {
+            return Err("it has an access token: set the same access token here".into());
+        };
+        let asked = resp.headers().get("www-authenticate");
+        let request = [method.as_str().as_bytes(), path.as_bytes(), &body];
+        proof = asked
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| state.multiroom.auth.answer(&token, &peer.id, request, v));
+        if proof.is_none() {
+            return Err("it is too old to be used with an access token: update Auris there".into());
+        }
+    }
+}
+
 /// Probes `/api/multiroom/clock` once: returns (offset_ms, rtt_ms).
-async fn clock_probe(client: &reqwest::Client, base: &str) -> Option<(i64, u64)> {
-    let t0 = now_ms() as i64;
-    let resp = client
-        .get(format!("{base}/api/multiroom/clock"))
-        .timeout(Duration::from_secs(3))
-        .send()
+async fn clock_probe(
+    state: &AppState,
+    client: &reqwest::Client,
+    peer: &PeerInfo,
+) -> Option<(i64, u64)> {
+    let (resp, t0) = ask_peer(state, client, peer, "/api/multiroom/clock", None)
         .await
         .ok()?;
     let t1 = now_ms() as i64;
@@ -28,40 +82,21 @@ async fn clock_probe(client: &reqwest::Client, base: &str) -> Option<(i64, u64)>
 }
 
 /// Estimates a peer's clock offset over several probes (3) and keeps
-/// the best RTT (#94) — async version (from a handler).
-async fn estimate_clock(client: &reqwest::Client, base: &str) -> Option<PeerClock> {
+/// the best RTT (#94). `retry` goes on after a failed probe: a command needs
+/// the clock now, the clock loop comes back and must not wait for a dead peer.
+pub(super) async fn estimate_clock(
+    state: &AppState,
+    client: &reqwest::Client,
+    peer: &PeerInfo,
+    retry: bool,
+) -> Option<PeerClock> {
     let mut samples = Vec::new();
     for _ in 0..3 {
-        if let Some(s) = clock_probe(client, base).await {
-            samples.push(s);
+        match clock_probe(state, client, peer).await {
+            Some(sample) => samples.push(sample),
+            None if retry => {}
+            None => break,
         }
-    }
-    let (offset_ms, rtt_ms) = best_of(&samples)?;
-    Some(PeerClock {
-        offset_ms,
-        rtt_ms,
-        measured_ms: now_ms(),
-    })
-}
-
-/// Blocking variant for the beacon loop (dedicated thread, #94).
-pub(super) fn estimate_clock_blocking(base: &str) -> Option<PeerClock> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(3))
-        .build()
-        .ok()?;
-    let mut samples = Vec::new();
-    for _ in 0..3 {
-        let t0 = now_ms() as i64;
-        let resp = client
-            .get(format!("{base}/api/multiroom/clock"))
-            .send()
-            .ok()?;
-        let t1 = now_ms() as i64;
-        let v: serde_json::Value = resp.json().ok()?;
-        let peer_now = v.get("now_ms")?.as_i64()?;
-        let rtt = (t1 - t0).max(0) as u64;
-        samples.push((peer_now - (t0 + rtt as i64 / 2), rtt));
     }
     let (offset_ms, rtt_ms) = best_of(&samples)?;
     Some(PeerClock {
@@ -139,18 +174,6 @@ pub(super) fn apply_receive(state: &AppState, r: Receive) {
     }
 }
 
-/// Sends a command to a peer; returns true if accepted (HTTP 2xx).
-async fn send_to_peer(client: &reqwest::Client, base: &str, r: &Receive) -> bool {
-    client
-        .post(format!("{base}/api/multiroom/receive"))
-        .timeout(Duration::from_secs(5))
-        .json(r)
-        .send()
-        .await
-        .map(|resp| resp.status().is_success())
-        .unwrap_or(false)
-}
-
 #[derive(Debug, Serialize)]
 pub struct GroupActionReport {
     pub group: String,
@@ -209,7 +232,7 @@ pub(super) async fn broadcast(
             let clock = match state.multiroom.peer_clock(member) {
                 Some(c) if c.fresh() => Some(c),
                 _ => {
-                    let c = estimate_clock(&client, &peer.base).await;
+                    let c = estimate_clock(state, &client, &peer, true).await;
                     if let Some(c) = c {
                         state.multiroom.set_peer_clock(member, c);
                     }
@@ -225,10 +248,12 @@ pub(super) async fn broadcast(
                 position_secs: position,
                 volume,
             };
-            if send_to_peer(&client, &peer.base, &r).await {
-                ok.push(peer.name);
-            } else {
-                failed.push(peer.name);
+            match ask_peer(state, &client, &peer, "/api/multiroom/receive", Some(&r)).await {
+                Ok(_) => ok.push(peer.name),
+                Err(why) => {
+                    tracing::warn!("multiroom: {action} not done by {}: {why}", peer.name);
+                    failed.push(format!("{} ({why})", peer.name));
+                }
             }
         }
     }
