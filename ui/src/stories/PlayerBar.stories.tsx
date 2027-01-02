@@ -20,7 +20,8 @@ const base: PlayerState = {
 };
 
 const liveTrack: Track = { ...track, id: "r1", title: "FIP", uri: "http://stream.radio.fr/fip.mp3", format: null, duration_secs: null };
-const live: PlayerState = { ...base, current: liveTrack, is_live: true, stream_title: "Artiste — Titre en cours", position_secs: 1234, duration_secs: 0 };
+// #1209: a live radio stream is lossy, so storybook runs the lossy fmtFormat path.
+const live: PlayerState = { ...base, current: liveTrack, is_live: true, stream_title: "Artiste — Titre en cours", position_secs: 1234, duration_secs: 0, current_format: { kind: "pcm", codec: "aac", bits: 16, sample_rate: 44100, channels: 2 } };
 
 const props = {
   devices: [{ name: "DAC USB", is_default: true, sample_rates: [44100, 96000, 192000], supports_i24: true, supports_f32: true, max_channels: 2 }],
