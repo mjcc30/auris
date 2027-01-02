@@ -58,11 +58,14 @@ impl Drop for Music {
 
 impl Music {
     fn new() -> Self {
-        Self::with(|_, _| {})
+        Self::with(Library::open, |_, _| {})
     }
 
-    /// `before` has the folder and the id of the source, before the library opens.
-    fn with(before: impl FnOnce(&Path, &str)) -> Self {
+    /// `before` has the folder and the id of the source, before `open`.
+    fn with(
+        open: impl Fn(&Path, Arc<SourcesManager>) -> auris_core::Result<Library>,
+        before: impl FnOnce(&Path, &str),
+    ) -> Self {
         let root = std::env::temp_dir().join(format!("auris-depths-{}", uuid::Uuid::new_v4()));
         let folder = root.join("music");
         std::fs::create_dir_all(&folder).unwrap();
@@ -71,13 +74,13 @@ impl Music {
         let sources = Arc::new(SourcesManager::new(vec![source]).unwrap());
         before(&root, &id);
         // sled keeps the lock of a closed index for a moment
-        let mut lib = Library::open(&root.join("data"), sources.clone());
+        let mut lib = open(&root.join("data"), sources.clone());
         for _ in 0..100 {
             if lib.is_ok() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
-            lib = Library::open(&root.join("data"), sources.clone());
+            lib = open(&root.join("data"), sources.clone());
         }
         let lib = lib.unwrap();
         Music {
@@ -160,13 +163,10 @@ fn a_track_of_a_stream_is_never_opened_1089() {
 
 /// An older Auris could store a file twice: its address leads to one record, and
 /// the user can have something on either.
-#[test]
-fn a_second_record_of_a_file_does_not_replace_the_first_1166() {
-    // the conversion to SQLite leaves one record
-    if std::env::var("AURIS_LIBRARY_STORE").is_ok_and(|store| store == "sqlite") {
-        return;
-    }
-    let music = Music::with(|root, source| {
+fn opened_with_a_second_record(
+    open: impl Fn(&Path, Arc<SourcesManager>) -> auris_core::Result<Library>,
+) -> Music {
+    let music = Music::with(open, |root, source| {
         add_file(root);
         let db = sled::open(root.join("data").join(auris_store::DATA_DIRS[0])).unwrap();
         let tracks = db.open_tree("tracks").unwrap();
@@ -196,6 +196,16 @@ fn a_second_record_of_a_file_does_not_replace_the_first_1166() {
     assert_eq!(left(), Some(vec![]));
     let named = music.lib.track("2 named").expect("still there");
     assert_eq!(named.format, Some(pcm(24, Some(Codec::Alac))));
-    assert!(music.lib.track("1 left").is_some());
     assert_eq!(music.lib.favorite_tracks().len(), 1);
+    music
+}
+
+#[test]
+fn a_second_record_of_a_file_does_not_replace_the_first_1166() {
+    // the conversion leaves one record
+    let music = opened_with_a_second_record(Library::open);
+    assert!(music.lib.track("1 left").is_none());
+    // not converted
+    let music = opened_with_a_second_record(|dir, sources| Library::open_on(dir, sources, None));
+    assert!(music.lib.track("1 left").is_some());
 }

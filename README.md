@@ -151,8 +151,8 @@ crates/
 ├── auris-core/     models + errors
 ├── auris-sources/  local, SMB (NAS), HTTP, UPnP/DLNA
 ├── auris-player/   PCM decoding (symphonia) + DSD (DSF/DFF → DoP), cpal output
-├── auris-store/    storage port: sled adapter (in use), SQLite (off by default)
-├── auris-library/  sled index, scan, search, covers
+├── auris-store/    storage port: SQLite adapter (in use), sled (older libraries)
+├── auris-library/  library index, scan, search, covers
 ├── auris-web/      REST API + WebSocket + embedded UI (rust-embed)
 └── auris-updater/  self-update from GitHub releases
 ui/                 web interface (Vite + TypeScript), built then embedded into the binary

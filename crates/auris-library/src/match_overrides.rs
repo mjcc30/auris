@@ -39,14 +39,8 @@ mod tests {
     }
 
     fn open(dir: &std::path::Path) -> StoredChoices {
-        // the previous one of the test may still be closing
-        for _ in 0..100 {
-            if let Ok(store) = auris_store::open_sled(dir, None) {
-                return StoredChoices(store.into());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        StoredChoices(auris_store::open_sled(dir, None).unwrap().into())
+        let store = auris_store::open_library(dir, &mut |_| unreachable!("no picture"));
+        StoredChoices(store.unwrap().into())
     }
 
     #[test]

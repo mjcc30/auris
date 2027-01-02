@@ -25,7 +25,7 @@ kanban avec critères d'acceptation (voir [USER_STORIES.md](USER_STORIES.md)).
 - [x] Sources multiples: dossier local (NTFS monté), **USB** (détection des disques amovibles), SMB, HTTP, UPnP/DLNA, webradio
 - [x] Source UPnP/DLNA (découverte SSDP, navigation ContentDirectory)
 - [x] Webradios (m3u/m3u8) et URLs HTTP directes
-- [x] Scan des sources, index sled, métadonnées + pochettes
+- [x] Scan des sources, index SQLite, métadonnées + pochettes
 - [x] Recherche plein texte (barre globale + bibliothèque) : résultats **artistes + albums + titres** ; pages albums et **artistes** (pochette, albums, tous les titres, « Tout lire »)
 - [x] Gestion des sources depuis l'UI façon Nova (cartes avec interrupteur, modale d'édition 2 colonnes, ajout par onglets local/USB/NAS/radio/HTTP) — ajout/édition (PUT)/suppression/activation, persistées dans `config.toml`
 - [x] UI conforme à la charte graphique (thème sombre `#121212`, accent `#D4AF37`, icônes SVG, recherche globale en barre supérieure)
@@ -93,7 +93,7 @@ kanban avec critères d'acceptation (voir [USER_STORIES.md](USER_STORIES.md)).
 - [x] **Panneau « lecture en cours »** (style Volumio Nova) : clic sur la pochette de la
       barre de lecture → panneau latéral à 3 onglets — **Pochette** (grande pochette,
       artiste, album, format/année/genre), **Infos** (bio Wikipedia de l'artiste mise en
-      cache dans sled, infos de l'album, commentaire embarqué du fichier), **Paroles**
+      cache dans la bibliothèque, infos de l'album, commentaire embarqué du fichier), **Paroles**
       (paroles synchronisées LRC avec ligne active suivie en temps réel ; source : tag
       USLT/LYRICS embarqué d'abord, repli [lrclib.net](https://lrclib.net) via
       `GET /api/lyrics/{track_id}` et `GET /api/infos/{track_id}`)

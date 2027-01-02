@@ -20,6 +20,23 @@ job de publication tourne dans l'environment GitHub `release`, qui exige un
 relecteur (#593). Un merge sur `main` n'arrive donc jamais seul chez les
 utilisateurs.
 
+## Premier démarrage après le changement de base (#1166)
+
+Jusqu'à 0.9.1, Auris garde sa bibliothèque dans le dossier `library/`. Le premier
+démarrage d'une version plus récente la copie dans une nouvelle base,
+`library.sqlite`, avant que l'interface réponde. Rien n'est demandé.
+
+- Il faut en espace libre trois fois la taille de `library/`, plus 64 Mo. Avec moins,
+  Auris continue avec l'ancienne base, le dit dans le journal et réessaie au démarrage
+  suivant.
+- L'ancien dossier n'est pas modifié, et il est conservé pendant deux versions.
+- Retour à une version plus ancienne : elle ouvre l'ancien dossier, donc la
+  bibliothèque est comme avant la mise à jour. Elle ne voit pas ce qui a changé
+  depuis, comme les nouveaux favoris. Une fois remis à jour, Auris montre sa propre
+  bibliothèque, sans ce que l'ancienne version a changé, et le dit dans le journal.
+- Pour passer vos favoris, playlists, notes et historique de l'une à l'autre, utilisez
+  **Réglages → Sauvegarde**, qui marche dans les deux sens.
+
 ## Depuis l'interface web
 
 1. Ouvrez **Réglages → Système**. La ligne **Mise à jour** affiche la version
