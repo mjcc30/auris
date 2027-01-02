@@ -12,9 +12,7 @@
 //! - Playback: `GET api.deezer.com/track/<id>` -> `preview` field.
 
 use async_trait::async_trait;
-use auris_core::{
-    AudioFormat, AurisError, BrowseEntry, Codec, EntryMeta, Result, Source, SourceKind,
-};
+use auris_core::{AurisError, BrowseEntry, EntryMeta, Result, Source, SourceKind};
 use serde_json::Value;
 
 use crate::{SeekRead, SourceBackend, http::HttpSource, make_uri};
@@ -74,9 +72,8 @@ fn track_entry(src_id: &str, t: &Value) -> Option<BrowseEntry> {
         uri: make_uri(src_id, &format!("track/{id}")),
         is_dir: false,
         size: None,
-        // the preview is an MP3 excerpt: the codec is known without
-        // opening, the stream parameters are not (#833)
-        format: Some(AudioFormat::CodecOnly { codec: Codec::Mp3 }),
+        // the full title plays, found on another source (#666): its format is unknown until opened (#1209)
+        format: None,
         is_audio: true,
         // tags known without opening (#833): title, artist, the album when
         // the endpoint gives one, the duration and the Deezer page — never

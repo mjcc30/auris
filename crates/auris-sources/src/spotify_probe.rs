@@ -17,9 +17,7 @@
 //!   no full playback.
 
 use async_trait::async_trait;
-use auris_core::{
-    AudioFormat, AurisError, BrowseEntry, Codec, EntryMeta, MutexExt, Result, Source, SourceKind,
-};
+use auris_core::{AurisError, BrowseEntry, EntryMeta, MutexExt, Result, Source, SourceKind};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -94,9 +92,8 @@ fn track_entry(src_id: &str, t: &SpotifyTrack) -> Option<BrowseEntry> {
         uri: make_uri(src_id, &format!("track/{id}")),
         is_dir: false,
         size: None,
-        // the preview is an MP3 excerpt: the codec is known without
-        // opening, the stream parameters are not (#833)
-        format: Some(AudioFormat::CodecOnly { codec: Codec::Mp3 }),
+        // the full title plays, found on another source (#666): its format is unknown until opened (#1209)
+        format: None,
         is_audio: true,
         meta: Some(EntryMeta {
             title: t.title.clone(),
