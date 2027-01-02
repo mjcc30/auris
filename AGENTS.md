@@ -45,6 +45,11 @@ python3 tools/i18n-audit.py                             # every t("...") key mus
 
 ## Backlog prioritisation (WSJF + service classes)
 
+- **Need first** (mjcc30, 2027-01-02): a new feature needs someone who asks for it, a user or mjcc30; otherwise no issue.
+- **One topic at a time**, up to the published version.
+- **Short backlog**: at most 30 open issues; a small idea without activity for 60 days is closed.
+- **Smallest fix first**: documentation, a setting, then code; a rare case becomes a known limit.
+- **Small versions**, about every two weeks. An agent puts a small finding in its report instead of opening an issue.
 - **WSJF**: score = (user value + risk reduced) / (dev effort + CI cost in minutes).
   CI cost counts double: a PR that is slow to test penalises every PR queued behind it.
 - **Expedite class**: any PR that reduces CI cost/queue (mutants, runners, cache, build)

@@ -83,6 +83,28 @@ depuis l'interface web ou avec `auris update`. Désactivez cette vérification a
 `--no-auto-update` ou `AURIS_AUTO_UPDATE=false` ; l'interface web vérifie quand même à
 son ouverture.
 
+## Revenir à une version plus ancienne
+
+Auris ne le fait pas tout seul. Faites d'abord une sauvegarde dans
+**Réglages → Sauvegarde**. Ensuite, avec la 0.9.2 en exemple (les paquets sont sur sa
+[page de release](https://github.com/mjcc30/auris/releases/tag/v0.9.2)) :
+
+- **Debian** : `sudo apt install --allow-downgrades ./auris_0.9.2-1_amd64.deb` (le
+  paquet `arm64` sur un Pi 64 bits).
+- **Fedora** : `sudo dnf downgrade ./auris-0.9.2-1.x86_64.rpm`.
+- **Docker** : le tag `ghcr.io/mjcc30/auris:0.9.2` au lieu de `latest`.
+- **Archive, Windows portable** : arrêtez Auris et remplacez le programme.
+
+Sur Debian 12 et Raspberry Pi OS 12, ne revenez pas en arrière sur ARM : les programmes
+ARM des versions 0.9.1 et 0.9.2 n'y démarrent pas (#1223).
+
+Avec `auto_update`, Auris dit seulement qu'une version plus récente existe ; il ne
+l'installe pas.
+
+Entre la 0.9.2 et la 0.9.3, aucune donnée n'est perdue. Pour revenir à la 0.9.1 ou plus
+ancien, lisez d'abord
+[le changement de base](#premier-demarrage-apres-le-changement-de-base-1166).
+
 ## Changer de canal dans config.toml
 
 ```toml

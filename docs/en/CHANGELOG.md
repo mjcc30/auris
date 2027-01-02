@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.9.3
 
-- The ARM programs now start on Debian 12 and Raspberry Pi OS 12: the Linux programs are built on Debian 12 (#1223).
+The ARM programs of 0.9.1 and 0.9.2 do not start on Debian 12 and Raspberry Pi OS 12. This version does. Nothing else changes in how Auris plays or looks.
+
+- The ARM programs start on Debian 12 and Raspberry Pi OS 12: the Linux programs are built on Debian 12 (#1223).
+- Updated parts: `toml` 1.2, which reads and writes the settings file, and `walkdir` 3. The settings of 0.9.2 are read as they are, and 0.9.2 reads the ones of 0.9.3 (#1195).
+- The documentation says how to go back to an older version.
 
 Also in 0.9.2, missing from its notes:
 

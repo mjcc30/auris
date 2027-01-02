@@ -173,7 +173,7 @@ retirer, voir [Désinstaller](#desinstaller).
 Arrive avec la v0.9.1.
 
 ```bash
-V=v0.9.2
+V=v0.9.3
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris_${V#v}-1_amd64.deb"   # ou _arm64.deb
 sudo apt install ./auris_*-1_amd64.deb
 # le service auris.service est activé et démarré automatiquement
@@ -188,7 +188,7 @@ aussi `/var/lib/auris` et l'utilisateur `auris`.
 Arrive avec la v0.9.1.
 
 ```bash
-V=v0.9.2
+V=v0.9.3
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris-${V#v}-1.x86_64.rpm"  # ou .aarch64.rpm
 sudo dnf install ./auris-*-1.x86_64.rpm
 ```
@@ -227,7 +227,7 @@ Arrive avec la v0.9.1.
 
 ```bash
 # bundle de la release :
-curl -fsSLO https://github.com/mjcc30/auris/releases/download/v0.9.2/auris.flatpak
+curl -fsSLO https://github.com/mjcc30/auris/releases/download/v0.9.3/auris.flatpak
 flatpak install --user auris.flatpak
 flatpak run audio.auris.Auris serve --port 3000
 ```
