@@ -59,6 +59,8 @@ const ACTION_LIMIT_SECS: u64 = 45;
 const SCAN_WINDOW_SECS: u64 = 8;
 const FORGOTTEN: &str =
     "the system no longer knows this device. Put it in pairing mode, then search again.";
+const NOT_BONDED: &str = "the device was paired but will be forgotten as soon as it disconnects. Put it in pairing mode, then try again.";
+const NO_SOUND_PROGRAM: &str = "this machine has no program that sends sound to a Bluetooth device (PipeWire, PulseAudio or BlueALSA).";
 
 /// A Bluetooth device as seen by BlueZ (`bluetoothctl devices` + `info`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,11 +328,19 @@ impl BluetoothHub {
         mac: &str,
         what: String,
     ) -> ApiResult<BtStatus> {
-        if let Err(line) = self.act(verb, Some(mac)).await? {
+        let answer = self.act(verb, Some(mac)).await?;
+        self.answered(answer, &what).await
+    }
+
+    /// The fresh status, or why the action failed in words for the user.
+    async fn answered(&self, answer: Result<(), String>, what: &str) -> ApiResult<BtStatus> {
+        if let Err(line) = answer {
             let why = if line.contains("not available") {
-                FORGOTTEN
+                FORGOTTEN.to_string()
+            } else if line.contains("br-connection-profile-unavailable") {
+                format!("{NO_SOUND_PROGRAM} [{line}]")
             } else {
-                &line
+                line
             };
             return Err(err(format!("{what}: {why}")));
         }
@@ -339,13 +349,17 @@ impl BluetoothHub {
 
     pub async fn pair(&self, mac: &str) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
-        self.power_on(&format!("pair {m}")).await?;
-        self.ctl_simple(
-            &["--agent", "NoInputNoOutput", "pair"],
-            &m,
-            format!("pair {m}"),
-        )
-        .await
+        let what = format!("pair {m}");
+        self.power_on(&what).await?;
+        let answer = self.pair_session(&m).await?;
+        // no `Bonded` line (older bluez) counts as bonded
+        if answer.is_ok()
+            && let Ok(info) = self.run_ctl(&format!("info {m}\n")).await
+            && info.lines().any(|l| l.trim() == "Bonded: no")
+        {
+            return Err(err(format!("{what}: {NOT_BONDED}")));
+        }
+        self.answered(answer, &what).await
     }
 
     pub async fn connect(&self, mac: &str) -> ApiResult<BtStatus> {

@@ -40,10 +40,56 @@ async fn pair_and_connect_wait_for_a_late_answer_1107() {
     std::fs::remove_file(&answered).unwrap();
     ok(hub.connect(MAC).await);
     assert!(answered.exists(), "connect returned before the answer");
+}
+
+fn bonded(fake: &Fake) -> String {
+    std::fs::read_to_string(fake.dir.join("bonded")).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn pair_asks_only_once_the_agent_is_registered_1107() {
+    let fake = Fake::new("bonded", "yes");
+    ok(fake.hub().pair(MAC).await);
+    assert_eq!(bonded(&fake), "yes\n", "{}", fake.commands());
     let log = fake.commands();
     assert!(
-        log.contains(&format!("--agent NoInputNoOutput pair {MAC}\n")),
+        log.contains(&format!("--agent NoInputNoOutput\npair {MAC}\nquit\n")),
         "{log}"
+    );
+}
+
+#[tokio::test]
+async fn a_pairing_without_a_bond_is_an_error_1107() {
+    let fake = Fake::new("unbonded", "yes");
+    fake.set("never-bonds", "");
+    let refused = message(fake.hub().pair(MAC).await);
+    assert!(refused.contains("will be forgotten"), "{refused}");
+    assert!(refused.contains("pairing mode"), "{refused}");
+    // a bluez that does not say `Bonded` is taken at its word
+    fake.set("old-bluez", "");
+    ok(fake.hub().pair(MAC).await);
+}
+
+#[tokio::test]
+async fn a_pairing_tool_that_leaves_says_why_1107() {
+    let fake = Fake::new("crash", "yes");
+    fake.set("crash", "");
+    let refused = message(fake.hub().pair(MAC).await);
+    assert!(refused.ends_with("Failed to connect to D-Bus"), "{refused}");
+}
+
+#[tokio::test]
+async fn connect_without_a_sound_program_says_so_1107() {
+    let fake = Fake::new("no-sound", "yes");
+    fake.set("no-sound", "");
+    let refused = message(fake.hub().connect(MAC).await);
+    assert!(
+        refused.contains("PipeWire, PulseAudio or BlueALSA"),
+        "{refused}"
+    );
+    assert!(
+        refused.ends_with("br-connection-profile-unavailable]"),
+        "{refused}"
     );
 }
 
@@ -100,7 +146,8 @@ async fn a_forgotten_device_says_to_search_again_1107() {
 async fn an_action_that_never_answers_is_stopped_1107() {
     let fake = Fake::new("silent", "yes");
     fake.set("silent", "");
-    let hub = limited(&fake, Duration::from_millis(500));
+    // longer than the fake takes to register its agent
+    let hub = limited(&fake, Duration::from_secs(2));
     let refused = message(hub.pair(MAC).await);
     assert!(refused.contains("no answer"), "{refused}");
     // killed at the limit: gone, or a zombie waiting to be reaped
