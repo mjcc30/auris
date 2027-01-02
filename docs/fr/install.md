@@ -30,6 +30,9 @@ restaure l'ancien binaire (`auris.old`) en cas d'échec, et efface `auris.old` a
 démarrage suivant. Une installation système ne peut pas le faire seule : le script
 n'installe pas le [helper privilégié](PACKAGING.md), voir #984.
 
+Les programmes ARM des versions 0.9.1 et 0.9.2 demandent Debian 13 ou Raspberry Pi OS 13 ;
+à partir de la 0.9.3, Debian 12 suffit (#1223).
+
 ### Désinstaller
 
 ```bash
