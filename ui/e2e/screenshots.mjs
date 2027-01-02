@@ -133,6 +133,48 @@ SCENARIOS[1198] = async (page) => {
   await open(360, 740, "dark");
 };
 
+// #1107: the Bluetooth card when the system blocks the radio and when the adapter is off, on a
+// phone and a wide screen, dark and light. Before, "Adapter off" is green and nothing says why; after,
+// it is not, and the blocked radio comes with its command. issue-1107.png is blocked, wide and dark.
+SCENARIOS[1107] = async (page) => {
+  // The mock serves no language pack.
+  await page.route("**/api/packs/locale/en.json", (route) => route.fulfill({ path: fileURLToPath(new URL("../public/locales/en.json", import.meta.url)) }));
+  const open = async (width, height, theme, adapter_state) => {
+    await page.setViewportSize({ width, height });
+    await post("/api/__test/reset");
+    // "devices": one paired speaker of ours and a neighbour's device, seen by the scan.
+    const device = (mac, name, paired) => ({ mac, name, paired, trusted: paired, connected: false, audio: paired, output_name: null });
+    const theirs = device("AA:BB:CC:00:00:02", "Neighbour TV", false);
+    const lists = adapter_state === "devices"
+      ? { adapter_state: "on", adapter_on: true, devices: [device("AA:BB:CC:00:00:01", "My speaker", true), theirs], found: [theirs] }
+      : { adapter_state };
+    await post("/api/__test/mock-bluetooth", { available: true, version: "5.82", management: "bluetoothctl", ...lists });
+    await fetch(`${BASE}/api/settings`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ appearance: { theme, accent: "#D4AF37", language: "en", background: null }, bluetooth: { enabled: true, auto_connect: true, preferred: "" } }),
+    });
+    await page.goto(BASE + "/", { waitUntil: "networkidle" });
+    await page.locator(".nav-item", { hasText: "Settings" }).first().dispatchEvent("click");
+    const group = page.locator(".set-group", { hasText: "Bluetooth" }).last();
+    await group.locator(".set-group-head").first().click();
+    await group.locator(".pill").first().waitFor();
+    await group.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(500);
+  };
+  for (const [width, height] of [[360, 740], [1280, 800]]) {
+    for (const theme of ["dark", "light"]) {
+      for (const state of ["blocked", "off", "hard_blocked", "devices"]) {
+        // the lists are taller than a phone: a tall window for the whole card
+        await open(width, state === "devices" ? 1800 : height, theme, state);
+        const path = join(OUT, `issue-1107-${width}-${theme}-${state}.png`);
+        await (state === "devices" ? page.locator(".set-group", { hasText: "Bluetooth" }).last() : page).screenshot({ path });
+      }
+    }
+  }
+  await open(1280, 800, "dark", "blocked");
+};
+
 // Fresh mock state with the given sources, on the home page.
 async function openHome(page, extraSources = []) {
   await post("/api/__test/reset");
