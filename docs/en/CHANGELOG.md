@@ -1,25 +1,77 @@
 # Changelog
 
-## Unreleased
+## 0.9.2
 
-- System installs on Linux (`.deb`, `.rpm`, `install.sh --system`, disk images) update from **Settings → System**, on the stable and on the nightly channel, and "Restart Auris" no longer reports a failure (#984). **A system install of 0.9.1 or older must be updated by hand once**: install the new package, or run `install.sh` again. It needs `sudo` and `curl`, which the packages recommend.
-- An install that cannot update itself (Windows after the installer, a Linux system without `sudo`) says how to update instead of failing with a technical message, and downloads nothing (#984).
-- The `.deb`, the `.rpm` and the disk images can open the sound card: their service was not in the `audio` group. Installing the new package repairs an existing install (#1105).
-- `apt remove` stops Auris, which kept running on port 3000, and `dnf remove` keeps your settings, library and playlists in `/var/lib/auris`. **The 0.9.1 `.rpm` still deletes them when you remove it**: install the new one over it (#1105).
-- `apt purge`, `dnf remove` and `uninstall.sh --purge` no longer delete an `auris` account that was there before Auris (#1105).
-- "Play all", "+ Queue" and "Play next" work on the albums and playlists of the online services (Qobuz, Tidal, Deezer, Jamendo, YouTube, Spotify), in their order. A folder with nothing to play says so and the queue stays as it is (#1134).
-- Tracks of the online services (Deezer, Tidal, Jamendo, YouTube) keep their title, artist, album and duration as far as the service gives them, also when you play a single one, and their cover shows in the queue and the player (#1138).
-- Volumio apps: "add to queue" and "replace and play" give the tracks of an online album or playlist, instead of one entry that cannot be played (#1139). Known problem: a track added right after "replace and play" or "clear queue" can still be lost (#1112).
-- Qobuz: the discover tags are listed again and show their playlists (#1152).
-- Qobuz: the search finds albums, artists and tracks again, and the results of one online service no longer hide those of the others (#1159).
-- The radio button of a track or an artist works when MusicBrainz is busy or out of reach: the genre comes from your library first, and genres such as "Rap/Hip Hop", "R&B" or "Speed Metal" find a radio too. When there is none, the page says why in a plain sentence (#1132).
-- After two quick changes of the volume, mute, repeat, shuffle or output, the older value no longer comes back for a moment, and MPD apps no longer keep it (#1113).
-- Shared pages show their cover to visitors when an access token is set (#1111).
+### Before you update
+
+- **The library moves to SQLite, once, at the first start.** It is automatic: about 10 s on a Raspberry Pi with 16,900 tracks, under a second on a PC. Favorites, playlists, ratings, bookmarks, history and pins are kept. The old folder is not changed and stays for two releases (#1166).
+- The move needs free disk space: three times the size of the old `library` folder, plus 64 MB. With less, or on a disk without file locks, Auris goes on with the old database, says so in its log, and tries again at the next start.
+- **Going back to 0.9.1** shows the library as it was before the update, without what you changed since. Make a backup in **Settings** first if you want to be sure.
+- A library that was already damaged on the disk is not always saved by the move (#1207). Its old folder is still there, and a scan finds the tracks again.
+- **A system install on Linux of 0.9.1 or older must be updated by hand once**: install the new package, or run `install.sh` again. The next updates work from **Settings → System** (#984).
+- **The 0.9.1 `.rpm` deletes your settings and library when you remove it**: install the new one over it (#1105).
+- **The volume goes back to its start value, 80 by default, after the restart of the update**: lower your amplifier first (#1213).
+- Opus and WMA files show their real format after the next scan (#1209).
+
+### New
+
+- A smaller and safer library: 48 to 20 MB on the disk with 16,900 tracks, and a favorite is saved in 6 ms instead of 22 on a Raspberry Pi. Opening the list of albums there takes 57 ms instead of 35, and the start 0.35 s more (#1166).
+- A backup restored on a new install finds its playlists, favorites, ratings, bookmarks and history again, also when the NAS is switched off during the restore (#1165).
+- System installs on Linux (`.deb`, `.rpm`, `install.sh --system`, disk images) update from **Settings → System**, on the stable and on the nightly channel. It needs `sudo` and `curl`, which the packages recommend (#984).
+- In the library, Titles, Albums and Artists stay in view while the list scrolls (#1198).
+- A Deezer track played from a copy says where the copy comes from, with a link to it (#1217).
+- "Play all", "+ Queue" and "Play next" work on the albums and playlists of the online services (Qobuz, Tidal, Deezer, Jamendo, YouTube, Spotify), in their order (#1134).
 - Through the API, `"rules": null` makes a smart playlist a normal one (#1110).
-- A fault in one feature (a request, a scan, a cover, a download, the lyrics) no longer stops the music, and a malformed Socket.IO packet no longer stops Auris. The program is larger for it: 31 MB instead of 19 MB on Windows (#1129).
-- Auris starts again, with everything in the library, when the snapshot of its index is damaged. The damaged file is kept next to it as `damaged-…` (#1160).
-- A favorite, a playlist, a rating, a bookmark or another change of yours is on the disk before Auris says it is saved: a crash no longer loses the last ones. If the disk refuses, you get an error and the change is not kept (#1160).
-- Windows: changes to the library (playlists, scans) no longer slow down as much on a busy PC (#1121).
+
+### Fixed: playback
+
+- Web radios with an HLS address (`.m3u8`) play (#1145).
+- A yt-dlp that never answers no longer blocks the YouTube, Spotify and Deezer tracks that follow: it is stopped after 60 s (#1170). Several quick presses on Next no longer start one download each (#1014).
+- yt-dlp is installed when the GitHub API refuses (#1077).
+- Crossfade and Automix: the fade is heard whole, also between two sound formats, and the title changes when the next track is heard (#1078, #1081, #1084, #1141). A broken next track no longer stops the list (#1150).
+- Tracks added just after the first play are no longer lost (#1112).
+- Windows: 24-bit tracks play in 24 bits in exclusive mode (#1094).
+- After two quick changes of the volume, mute, repeat, shuffle or output, the older value no longer comes back for a moment (#1113).
+- A fault in one feature (a request, a scan, a cover, a download, the lyrics) no longer stops the music. The program is larger for it: 31 MB instead of 19 MB on Windows, before the change of database (#1129).
+
+### Fixed: library and sources
+
+- A network folder that no longer answers (NAS switched off) no longer blocks the start, the other sources or the stop, and is used again as soon as it answers (#1011).
+- Auris starts again when the snapshot of its old database is damaged, and a change of yours is on the disk before Auris says it is saved (#1160).
+- Tracks of the online services keep their title, artist, album and duration, and show their cover (#1138).
+- Qobuz: the discover tags are listed again, and the search finds albums, artists and tracks (#1152, #1159).
+- The radio button of a track or an artist works when MusicBrainz is busy, and says why when there is no radio (#1132).
+- A smart playlist on the genre finds songs with several genres (#1028), and the year of an album no longer depends on the order of the scan (#1033).
+- Extracting a ZIP no longer creates the music folder again when its disk is gone (#1031).
+
+### Fixed: interface
+
+- On a phone, no page slides sideways any more, and long names are shown in full (#1133, #1135).
+- A short network cut no longer covers and reloads the page (#1131), and the theme no longer flashes at each reload (#1136).
+- A track that cannot be played no longer empties the queue (#1140).
+- No false "MP3" on the Deezer lists, and no bit depth on MP3, AAC and the other formats with loss (#1209).
+- Errors look different from messages and are announced to screen readers, animations stop with reduced motion, and the light theme is readable (#904, #905, #955).
+- Lyrics: "unavailable right now" when the service refuses, instead of "no lyrics" (#847).
+
+### Fixed: Bluetooth, apps and sharing
+
+- Bluetooth on Linux: searching, pairing and connecting work, a paired speaker is kept, and the card says why when Bluetooth is off or blocked (#1107). A machine without a desktop still needs a sound program for Bluetooth, such as PipeWire (#1210).
+- Volumio apps: an online album or playlist gives its tracks (#1139), and files have their real type (#855).
+- Shared pages: the listener can move inside a track (#1066), and the cover shows when an access token is set (#1111).
+
+### Fixed: packages
+
+- The `.deb`, the `.rpm` and the disk images can open the sound card: their service was not in the `audio` group. Installing the new package repairs an existing install (#1105).
+- `apt remove` stops Auris, and `dnf remove` keeps your settings, library and playlists in `/var/lib/auris`. `apt purge`, `dnf remove` and `uninstall.sh --purge` no longer delete an `auris` account that was there before Auris (#1105).
+- An install that cannot update itself (Windows after the installer, a Linux system without `sudo`) says how to update, and downloads nothing (#984).
+- Docker: the tags of a version are published only once the release is approved (#985).
+
+### Known problems
+
+- With an access token set, the events of Spotify Connect and multiroom do not work yet (#991).
+- A `library.sqlite` that is damaged stops the start, with a message that names the file (#1166).
+- After each restart, the volume is the one of `config.toml`, 80 by default (#1213).
+- After a factory reset, the old queue comes back (#1214).
 
 ## 0.9.1
 
