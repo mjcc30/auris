@@ -15,8 +15,8 @@ Who it is for and what must work: [product requirements](PRD.md).
 
 | Platform | Rust target | Min version | CI build |
 |---|---|---|---|
-| Raspberry Pi 4/5 64-bit | `aarch64-unknown-linux-gnu` | Raspberry Pi OS 12 (Debian 12) | ubuntu + cross arm64 (libasound2-dev:arm64) |
-| Linux x86_64 | `x86_64-unknown-linux-gnu` | Debian 12 / Ubuntu 22.04 | ubuntu-latest |
+| Raspberry Pi 4/5 64-bit | `aarch64-unknown-linux-gnu` | Raspberry Pi OS 12 (Debian 12) | Debian 12 container + cross arm64 (libasound2-dev:arm64) |
+| Linux x86_64 | `x86_64-unknown-linux-gnu` | Debian 12 / Ubuntu 22.04 | Debian 12 container |
 | macOS | `aarch64-apple-darwin` | macOS 13 Ventura | macos-latest |
 | Windows x86_64 | `x86_64-pc-windows-msvc` | Windows 10 1809+ | windows-latest |
 

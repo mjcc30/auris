@@ -12,8 +12,8 @@ qui lit la musique d'un NAS et la délivre bit-perfect à un DAC (PCM jusqu'à
 
 | Plateforme | Cible Rust | Version min | Build CI |
 |---|---|---|---|
-| Raspberry Pi 4/5 64 bits | `aarch64-unknown-linux-gnu` | Raspberry Pi OS 12 (Debian 12) | ubuntu + cross arm64 (libasound2-dev:arm64) |
-| Linux x86_64 | `x86_64-unknown-linux-gnu` | Debian 12 / Ubuntu 22.04 | ubuntu-latest |
+| Raspberry Pi 4/5 64 bits | `aarch64-unknown-linux-gnu` | Raspberry Pi OS 12 (Debian 12) | conteneur Debian 12 + cross arm64 (libasound2-dev:arm64) |
+| Linux x86_64 | `x86_64-unknown-linux-gnu` | Debian 12 / Ubuntu 22.04 | conteneur Debian 12 |
 | macOS | `aarch64-apple-darwin` | macOS 13 Ventura | macos-latest |
 | Windows x86_64 | `x86_64-pc-windows-msvc` | Windows 10 1809+ | windows-latest |
 

@@ -44,6 +44,9 @@ install this helper.
 **A system install of 0.9.1 or older has no helper: update it by hand once**, with the
 new package or by running the script again (#984).
 
+The ARM programs of 0.9.1 and 0.9.2 need Debian 13 or Raspberry Pi OS 13; from 0.9.3,
+Debian 12 is enough (#1223).
+
 ### Uninstall
 
 ```bash
