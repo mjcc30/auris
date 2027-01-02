@@ -11,7 +11,7 @@ use super::{
     ALBUM_BY_KEY, ALBUMS, ARTIST_BY_KEY, ARTISTS, BIOS, BY_URI, COVER_REFS, LOUDNESS, OLD_COVERS,
     RESTORED, TRACKS, UNREAD_DEPTHS, UNREAD_SOURCES,
 };
-use crate::{Digest, IndexRead, IndexWrite, Result, StoreError};
+use crate::{Digest, IndexRead, IndexWrite, Kept, Lost, RecordKind, Result, StoreError};
 
 /// Key of `UNREAD_DEPTHS` once the list is made; no track has an empty id.
 const LISTED: &str = "";
@@ -216,6 +216,21 @@ impl IndexRead for Access<'_> {
         self.all_keyed(ARTIST)
     }
 
+    fn lost(&self) -> Result<Vec<Lost>> {
+        let mut lost = Vec::new();
+        for (kind, by) in [
+            (RecordKind::Track, BY_URI),
+            (RecordKind::Album, ALBUM_BY_KEY),
+            (RecordKind::Artist, ARTIST_BY_KEY),
+        ] {
+            self.each(by, "", &mut |key, id| {
+                lost.extend(Lost::find(self, kind, key.into(), json(id)?)?);
+                Ok(())
+            })?;
+        }
+        Ok(lost)
+    }
+
     fn cover(&self, track_id: &str) -> Result<Option<Digest>> {
         let found = self.get(COVER_REFS, track_id)?;
         found.map(|value| digest(&value)).transpose()
@@ -241,6 +256,21 @@ impl IndexRead for Access<'_> {
 
     fn loudness_count(&self) -> Result<usize> {
         self.count(LOUDNESS, "")
+    }
+
+    fn each_kept(&self, f: &mut dyn FnMut(Kept)) -> Result<()> {
+        self.each(COVER_REFS, "", &mut |id, value| {
+            f(Kept::Cover(id, digest(value)?));
+            Ok(())
+        })?;
+        self.each(BIOS, "", &mut |key, value| {
+            f(Kept::Bio(key, &text(value)?));
+            Ok(())
+        })?;
+        self.each(LOUDNESS, "", &mut |id, value| {
+            f(Kept::Loudness(id, json(value)?));
+            Ok(())
+        })
     }
 
     fn unread_depths(&self) -> Result<Option<Vec<String>>> {
@@ -276,6 +306,11 @@ impl IndexWrite for Access<'_> {
         }
         self.put_record(TRACKS, &track.id, track)?;
         self.put_record(BY_URI, &track.uri, &track.id)
+    }
+
+    fn keep_track_id(&mut self, uri: &str, id: &str) -> Result<()> {
+        self.put(TRACKS, id, &[])?;
+        self.put_record(BY_URI, uri, &id)
     }
 
     fn remove_track(&mut self, id: &str) -> Result<()> {

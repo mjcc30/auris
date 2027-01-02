@@ -70,7 +70,7 @@ fn may_be_wrong(t: &Track) -> bool {
 
 /// Lists the tracks to read at the first start, and returns how many are left.
 fn list(covers: &CoverStore) -> Result<usize> {
-    let listed = covers.store.view()?.unread_depths()?;
+    let listed = covers.store.long_view()?.unread_depths()?;
     listed.map_or_else(|| make_list(covers), |ids| Ok(ids.len()))
 }
 
@@ -126,7 +126,11 @@ fn settle(covers: &CoverStore, id: &str, format: Option<AudioFormat>) -> Result<
 /// cannot be read stays on it. Stops when the library is dropped.
 async fn read(covers: &Weak<CoverStore>, sources: &SourcesManager) -> Result<usize> {
     let ids = match covers.upgrade() {
-        Some(covers) => covers.store.view()?.unread_depths()?.unwrap_or_default(),
+        Some(covers) => covers
+            .store
+            .long_view()?
+            .unread_depths()?
+            .unwrap_or_default(),
         None => return Ok(0),
     };
     let stored = |covers: Arc<CoverStore>, id: &str| known(covers.store.view()?.track(id));

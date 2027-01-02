@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use auris_core::{FavKind, Track};
-use auris_library::{DATA_DIRS, Library, UserBackup};
+use auris_library::{Library, UserBackup};
 
 #[allow(dead_code)] // pictures, failed scans
 mod common;
@@ -31,7 +31,7 @@ fn scanned() -> (Folder, Library, String) {
 }
 
 fn damage(root: &Path, id: &str) {
-    let index = root.join("db").join(DATA_DIRS[0]);
+    let index = root.join("db").join("library");
     // the library that had it may still be closing
     let db = (0..100).find_map(|_| {
         let db = sled::open(&index).ok();
@@ -46,9 +46,17 @@ fn damage(root: &Path, id: &str) {
     db.flush().unwrap();
 }
 
+/// These tests write in the files of sled, between two starts.
+fn on_sqlite() -> bool {
+    std::env::var("AURIS_LIBRARY_STORE").is_ok_and(|store| store == "sqlite")
+}
+
 /// The favorite and the playlist of the track, after `write` on a library whose
 /// record of it is damaged.
 fn keeps_what_the_user_has(write: impl FnOnce(&Library)) {
+    if on_sqlite() {
+        return;
+    }
     let (root, lib, id) = scanned();
     lib.toggle_favorite(FavKind::Track, &id).unwrap();
     let list = lib
@@ -74,6 +82,20 @@ fn a_rescan_repairs_the_track_in_place() {
         scan(lib);
         assert_eq!(lib.albums()[0].track_count, 1);
     });
+}
+
+/// Left there, it would stop every regrouping of the albums.
+#[test]
+fn a_removed_source_takes_its_damaged_track_with_it() {
+    if on_sqlite() {
+        return;
+    }
+    let (root, lib, id) = scanned();
+    drop(lib);
+    damage(&root.0, &id);
+    let lib = open(&root.0);
+    assert_eq!(lib.purge_source("s").unwrap(), 1);
+    assert_eq!((lib.albums().len(), lib.artists().len()), (0, 0));
 }
 
 #[test]

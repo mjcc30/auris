@@ -9,7 +9,7 @@ use crate::store::known;
 impl Library {
     /// The saved queue, without the tracks that no longer exist.
     pub fn app_queue(&self) -> Option<AppQueue> {
-        let mut queue = self.read(|v| {
+        let mut queue = self.read_list(|v| {
             let Some(mut queue) = known(v.app_queue())? else {
                 return Ok(None);
             };

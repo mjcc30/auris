@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use auris_core::{AurisError, RwLockExt, Settings};
 
+use crate::contain::offload_io;
 use crate::{ApiError, ApiResult, AppState, strip_ansi};
 
 #[derive(Serialize)]
@@ -175,7 +176,7 @@ pub(super) struct ResetBody {
     confirm: String,
 }
 
-/// Factory reset: deletes the library (sled tracks + playlists, covers),
+/// Factory reset: deletes the library (tracks, playlists, covers),
 /// resets sources and settings to zero. The network config (port/host) is
 /// kept. A restart is recommended afterwards.
 pub(super) async fn post_reset(
@@ -187,12 +188,12 @@ pub(super) async fn post_reset(
             "confirmation requise: envoyer {\"confirm\": \"RESET\"}",
         )));
     }
-    for dir in auris_library::DATA_DIRS.map(|d| s.data_dir.join(d)) {
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)
-                .map_err(|e| ApiError(AurisError::other(format!("reset: {e}"))))?;
-        }
-    }
+    let library = s.library.clone();
+    offload_io(move || {
+        let done = library.reset();
+        done.map_err(|e| AurisError::other(format!("reset: {e}")))
+    })
+    .await?;
     // sources emptied + default settings, persisted via the sinks
     if let Some(sink) = &s.sources_sink {
         sink(Vec::new());

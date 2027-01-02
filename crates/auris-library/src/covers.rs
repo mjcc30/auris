@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use auris_core::{AurisError, MutexExt, Result, contain, to_hex, write_atomic};
@@ -59,6 +60,8 @@ pub(crate) struct CoverStore {
     /// Sources of the `config.toml` a restore has put back: the next start reads
     /// it. Taken before a change, see `relink`.
     pub(crate) next_sources: Mutex<HashSet<String>>,
+    /// How many factory resets: a scan that began before one is over.
+    resets: AtomicU32,
 }
 
 impl CoverStore {
@@ -70,6 +73,7 @@ impl CoverStore {
             dir,
             writing: Mutex::new(()),
             next_sources: Mutex::default(),
+            resets: AtomicU32::new(0),
         })
     }
 
@@ -141,14 +145,22 @@ impl CoverStore {
 
     /// Writes the file of a picture. The caller holds `writing`.
     pub(crate) fn write(&self, digest: &Digest, picture: &[u8]) -> Result<()> {
-        let path = self.file(digest);
-        // the length: a power cut can leave a truncated file
-        if !std::fs::metadata(&path).is_ok_and(|m| m.len() == picture.len() as u64) {
-            // a factory reset deletes the folder while the server runs
-            std::fs::create_dir_all(&self.dir)?;
-            write_atomic(&path, picture)?;
+        Ok(write(&self.dir, digest, picture)?)
+    }
+
+    pub(crate) fn resets(&self) -> u32 {
+        self.resets.load(Ordering::Acquire)
+    }
+
+    /// See `Library::reset`.
+    pub(crate) fn reset(&self) -> Result<()> {
+        let _writing = self.writing();
+        self.resets.fetch_add(1, Ordering::AcqRel);
+        waiting(|| self.store.reset())?;
+        match std::fs::remove_dir_all(&self.dir) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// Stores (or replaces) the picture of a track.
@@ -206,6 +218,28 @@ impl CoverStore {
         }
         Ok(())
     }
+}
+
+fn write(dir: &Path, digest: &Digest, picture: &[u8]) -> io::Result<()> {
+    let path = dir.join(to_hex(digest));
+    // the length: a power cut can leave a truncated file
+    if !std::fs::metadata(&path).is_ok_and(|m| m.len() == picture.len() as u64) {
+        // a factory reset deletes the folder while the server runs
+        std::fs::create_dir_all(dir)?;
+        write_atomic(&path, picture)?;
+    }
+    Ok(())
+}
+
+/// `CoverStore::write` for a picture of an older Auris, while the store is being
+/// converted.
+pub(crate) fn keep(dir: &Path, picture: &[u8]) -> auris_store::Result<Digest> {
+    let digest = digest_of(picture);
+    write(dir, &digest, picture).map_err(|e| match e.kind() {
+        io::ErrorKind::StorageFull => StoreError::DiskFull(e.to_string()),
+        _ => StoreError::Io(e.to_string()),
+    })?;
+    Ok(digest)
 }
 
 pub(crate) fn digest_of(picture: &[u8]) -> Digest {

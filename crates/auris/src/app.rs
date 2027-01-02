@@ -143,7 +143,15 @@ pub async fn run_serve(args: ServeArgs) -> Result<()> {
     // CamillaDSP bridge (#82): probes the instance and delegates output if enabled.
     engine.apply_camilla(&config.settings.camilla);
     // Queue kept across restarts and updates (#837): restored paused.
-    let queue_saver = auris_player::queue_store::restore(&engine, data_dir.join("queue.json"));
+    let queue_saver =
+        auris_player::queue_store::restore(&engine, data_dir.join("queue.json"), |t| {
+            // a conversion of the library can have merged it with another record
+            // of the same file (#1166)
+            match library.track(&t.id) {
+                Some(_) => None,
+                None => library.get_by_uri(&t.uri).map(|known| known.id),
+            }
+        });
     // Hardware remote control (#43): GPIO buttons + IR receiver (lircd),
     // spawns one thread per interface configured in [settings.hardware].
     crate::remote::spawn(engine.as_ref().clone(), &config.settings.hardware);

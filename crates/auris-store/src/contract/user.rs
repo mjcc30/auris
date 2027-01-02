@@ -180,7 +180,7 @@ pub(super) fn records(store: &dyn Store) {
 }
 
 /// Every kind of user data. `t1`, `a1` and `b1` are in the index, `gone` is not.
-pub(super) fn sample() -> UserData {
+pub(crate) fn sample() -> UserData {
     let ids = |ids: &[&str]| ids.iter().map(ToString::to_string).collect();
     UserData {
         favorites: Favorites {

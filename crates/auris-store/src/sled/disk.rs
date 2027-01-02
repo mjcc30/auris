@@ -71,7 +71,7 @@ pub type FreeBytes = Box<dyn Fn() -> Option<u64> + Send + Sync>;
 
 /// Free bytes this user has on the disk of the folder `dir`.
 #[cfg(not(windows))]
-pub(super) fn available_bytes(dir: &Path) -> Option<u64> {
+pub(crate) fn available_bytes(dir: &Path) -> Option<u64> {
     fs2::available_space(dir).ok()
 }
 
@@ -81,7 +81,7 @@ pub(super) fn available_bytes(dir: &Path) -> Option<u64> {
 /// opens each folder of it. On a busy machine that took 100 ms and more, at
 /// every write, while the writes of the other clients waited (#1121).
 #[cfg(windows)]
-pub(super) fn available_bytes(dir: &Path) -> Option<u64> {
+pub(crate) fn available_bytes(dir: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     use std::ptr::null_mut;
 
@@ -108,7 +108,7 @@ pub(super) fn available_bytes(dir: &Path) -> Option<u64> {
 }
 
 /// An error if the disk has less than `needed` free bytes, `None` if unknown.
-pub(super) fn room(free: Option<u64>, needed: u64) -> Result<()> {
+pub(crate) fn room(free: Option<u64>, needed: u64) -> Result<()> {
     match free {
         Some(free) if free < needed => Err(StoreError::DiskFull(format!(
             "{} MB free on the disk, {} MB needed: free some space",

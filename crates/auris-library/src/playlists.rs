@@ -101,7 +101,7 @@ impl Library {
     // ---------- playlists ----------
 
     pub fn playlists(&self) -> Vec<Playlist> {
-        newest_first(self.read(|v| v.playlists()))
+        newest_first(self.read_list(|v| v.playlists()))
     }
 
     /// Creates a playlist. Unknown IDs are filtered out on read.
@@ -176,7 +176,7 @@ impl Library {
     /// Playlist + its resolved tracks. For a smart playlist (#98), the tracks
     /// are evaluated dynamically from the rules; otherwise static IDs.
     pub fn playlist(&self, id: &str) -> Option<(Playlist, Vec<Track>)> {
-        let (p, tracks) = self.read(|v| {
+        let (p, tracks) = self.read_list(|v| {
             let Some(p) = known(v.playlist(id))? else {
                 return Ok(None);
             };

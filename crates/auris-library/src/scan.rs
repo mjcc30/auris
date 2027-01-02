@@ -78,6 +78,7 @@ impl Library {
             };
         }
         let covers = self.covers.clone();
+        let mut answers = Answers::of(&covers);
         let sources = self.sources.clone();
         let status = self.scan_status.clone();
         let sid = source_id.to_string();
@@ -103,14 +104,7 @@ impl Library {
             block_on_guarded(
                 &rt,
                 &status,
-                scan_source_blocking(
-                    covers,
-                    sources,
-                    status.clone(),
-                    sid,
-                    true,
-                    &mut Answers::default(),
-                ),
+                scan_source_blocking(covers, sources, status.clone(), sid, true, &mut answers),
             );
             *memo.lock_or_recover() = Memos::default();
             changes.scan_ended();
@@ -141,6 +135,7 @@ impl Library {
             .filter(|s| s.enabled && s.kind.is_scannable())
             .collect();
         let covers = self.covers.clone();
+        let mut answers = Answers::of(&covers);
         let mgr = self.sources.clone();
         let status = self.scan_status.clone();
         let memo = self.memo.clone();
@@ -164,7 +159,6 @@ impl Library {
                 }
             };
             let mut left = sources.len();
-            let mut answers = Answers::default();
             for s in sources {
                 left -= 1;
                 {
@@ -242,6 +236,7 @@ async fn scan_source_blocking(
         st.current = None;
         st.errors
     };
+    answers.check(&covers)?;
     relink::begins(&covers, &source_id);
     let files: Arc<Mutex<Vec<AudioFile>>> = Arc::default();
     collect_audio(&sources, &source_id, "", 0, &files, &status).await;
@@ -253,6 +248,7 @@ async fn scan_source_blocking(
         st.total = total;
         st.phase = ScanPhase::Probe;
     }
+    let resets = answers.resets;
     let mut tell = |(uri, stored): (String, Result<()>)| {
         let mut st = status.lock_or_recover();
         let Err(e) = stored else {
@@ -297,7 +293,7 @@ async fn scan_source_blocking(
         })
         .buffer_unordered(probe_workers());
     let mut probes = std::pin::pin!(probes);
-    let mut batch = Batch::default();
+    let mut batch = Batch::new(resets);
     let ended = contain_async(async {
         loop {
             // a file slow to read does not hold back those already read
@@ -310,12 +306,16 @@ async fn scan_source_blocking(
             if batch.is_due() {
                 batch.store(&covers).into_iter().for_each(&mut tell);
             }
+            if covers.resets() != resets {
+                break;
+            }
         }
     })
     .await;
     // also when a file has made its reading panic
     batch.store(&covers).into_iter().for_each(&mut tell);
     ended?;
+    answers.check(&covers)?;
     // not earlier: a file that stops the scan leaves others unread
     let read = match answered {
         true => answers.add(&covers, &source_id),

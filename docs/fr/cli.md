@@ -111,6 +111,7 @@ nul (« Discard all samples ») apparaît — c'est normal. Utilisez
 | `AURIS_NO_OPEN` | `--no-open` | le navigateur s'ouvre au démarrage |
 | `AURIS_YTDLP` | — | chemin du binaire `yt-dlp` utilisé par la source YouTube |
 | `AURIS_ARCHIVE_API` | — | base de l’API archive.org de la source Internet Archive (bouchon local dans les tests) |
+| `AURIS_LIBRARY_STORE` | — | pour des essais, temporaire : `sqlite` convertit la bibliothèque en SQLite au démarrage suivant et garde l'ancien dossier. Non définie : rien ne change |
 
 Les mêmes variables sont lues sous systemd / Docker / Yunohost, ex.
 `Environment="AURIS_PORT=3000"` dans l'unité.

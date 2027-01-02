@@ -22,6 +22,7 @@ use sled::Tree;
 use super::blobs::Blobs;
 use super::disk::{flush, open_db, room, within};
 use super::{LARGE_LIMIT, OLD_COVERS, Shared, SledStore, TRACKS, error, io_error};
+use crate::files::retry;
 use crate::{KeepPictures, OldPictures, Result, StoreError};
 
 pub(super) const INDEX_DIR: &str = "library";
@@ -50,17 +51,6 @@ pub(super) const COPY_FREE_BYTES: u64 = 512_000_000;
 /// Time left to the disk when Auris stops: Docker kills a container that takes
 /// 10 s to stop.
 const STOP_LIMIT: Duration = Duration::from_secs(5);
-
-/// sled releases its files a moment after the last handle is dropped.
-fn retry<T, E>(mut f: impl FnMut() -> std::result::Result<T, E>) -> std::result::Result<T, E> {
-    for _ in 0..100 {
-        if let Ok(v) = f() {
-            return Ok(v);
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    f()
-}
 
 /// Opens the index of `data_dir`, without its pictures if it had some and the
 /// disk has `needed` free bytes.
