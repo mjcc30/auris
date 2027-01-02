@@ -84,8 +84,8 @@ export function PlayerBar({ state, devices, act, say, alarms, refreshDevices, np
   const recUrl = live && cur && /^https?:\/\//.test(cur.uri) ? cur.uri : null;
   // #833 : badge de la copie réellement jouée d'un titre Spotify, quand connue.
   const resolved = state?.resolved ?? null;
-  const resolvedBadge = resolved && cur?.uri.startsWith("spotify:")
-    ? { icon: sourceBadge(resolved.source_id, sources ?? [])?.icon ?? "link", label: resolvedCopyLabel(resolved) }
+  const resolvedBadge = resolved && cur && (cur.uri.startsWith("spotify:") || sources?.find((s) => s.id === cur.source_id)?.kind === "deezer")
+    ? { icon: sourceBadge(resolved.source_id, sources ?? [])?.icon ?? "link", label: resolvedCopyLabel(resolved, cur.uri.startsWith("spotify:") ? "Spotify" : "Deezer") }
     : null;
   // poll the Cast hub while the cast list is visible
   useEffect(() => {

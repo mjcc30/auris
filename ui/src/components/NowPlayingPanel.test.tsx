@@ -7,7 +7,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { ResolvedSource, StreamTrack, Track } from "../api";
+import type { ResolvedSource, Source, StreamTrack, Track } from "../api";
 import { setLocale } from "../i18n";
 
 import { LyricsTail, NowPlayingPanel } from "./NowPlayingPanel";
@@ -63,6 +63,34 @@ describe("NowPlayingPanel — bloc Source (#833)", () => {
     const local: Track = { ...spotifyTrack, uri: "auris://local/t1", source_id: "local", external_url: null };
     const html = renderPanel(local, null);
     expect(html).not.toContain("Ouvrir sur le site de la source");
+  });
+});
+
+// The panel reads the sources in an effect, which a static render does not run:
+// `initialSources` gives them.
+describe("NowPlayingPanel — Deezer title (#1217)", () => {
+  const deezerTrack: Track = { ...spotifyTrack, id: "dz1", uri: "src://dz/track/1", source_id: "dz", external_url: null };
+  const sources: Source[] = [{ id: "dz", name: "My Deezer", enabled: true, kind: "deezer" }];
+  const panel = (resolved: ResolvedSource | null, durationSecs: number) =>
+    renderToStaticMarkup(
+      <NowPlayingPanel track={deezerTrack} pos={12} tab="infos" setTab={() => {}} onClose={() => {}}
+        resolved={resolved} durationSecs={durationSecs} initialSources={sources} />,
+    );
+
+  it("names the copy played", () => {
+    expect(panel(resolvedSearch, 213)).toContain("Deezer → Internet Archive (copie trouvée)");
+  });
+
+  it("says when only the 30 s excerpt plays", () => {
+    const html = panel(null, 30);
+    expect(html).toContain("Deezer, extrait de 30 s");
+    expect(html).not.toContain("My Deezer");
+  });
+
+  it("names the source when the whole title plays", () => {
+    const html = panel(null, 213);
+    expect(html).toContain("My Deezer");
+    expect(html).not.toContain("extrait de 30 s");
   });
 });
 

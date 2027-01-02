@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Source } from "./api";
-import { allSourcesEntries, albumFolderUri, autoListView, copyIconName, copyPageUrl, editorialRails, groupRootEntries, hasFolderCovers, hasRemoteCovers, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, resolvedCopyLabel, sourceBadge, showYoutubeTab, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri, STREAMING_KINDS} from "./sources";
+import { allSourcesEntries, albumFolderUri, autoListView, copyIconName, copyPageUrl, editorialRails, groupRootEntries, hasFolderCovers, hasRemoteCovers, isDeezerExcerpt, isScannableKind, keepEditedFields, kindBlurb, kindIconName, kindLabel, resolvedCopyLabel, sourceBadge, showYoutubeTab, sourceCardSub, sourceIdFromUri, archiveItemId, isArchiveItemUri, STREAMING_KINDS} from "./sources";
 
 describe("kindIconName", () => {
   it("mappe les kinds connus vers une icône distincte (#767)", () => {
@@ -334,6 +334,33 @@ describe("resolvedCopyLabel", () => {
   it("copie choisie par l'utilisateur (#833)", () => {
     expect(resolvedCopyLabel({ source_name: "YouTube", origin: "chosen" }))
       .toBe("Spotify → YouTube (copie choisie)");
+  });
+
+  it("names the service of the title (#1217)", () => {
+    expect(resolvedCopyLabel({ source_name: "YouTube", origin: "search" }, "Deezer"))
+      .toBe("Deezer → YouTube (copie trouvée)");
+  });
+});
+
+describe("isDeezerExcerpt (#1217)", () => {
+  it("is true for a Deezer title without a copy that plays 31 s or less of a longer one", () => {
+    expect(isDeezerExcerpt("deezer", false, 30, 213)).toBe(true);
+    expect(isDeezerExcerpt("deezer", false, 31, 36)).toBe(true);
+  });
+
+  it("is false when the whole title plays", () => {
+    expect(isDeezerExcerpt("deezer", false, 213, 213)).toBe(false);
+    expect(isDeezerExcerpt("deezer", false, 32, 213)).toBe(false);
+    expect(isDeezerExcerpt("deezer", false, 30, 35)).toBe(false);
+  });
+
+  it("is false with a copy, for another source, or with a length still unknown", () => {
+    expect(isDeezerExcerpt("deezer", true, 30, 213)).toBe(false);
+    expect(isDeezerExcerpt("spotifyprobe", false, 30, 213)).toBe(false);
+    expect(isDeezerExcerpt(undefined, false, 30, 213)).toBe(false);
+    expect(isDeezerExcerpt("deezer", false, 0, 213)).toBe(false);
+    expect(isDeezerExcerpt("deezer", false, undefined, 213)).toBe(false);
+    expect(isDeezerExcerpt("deezer", false, 30, null)).toBe(false);
   });
 });
 

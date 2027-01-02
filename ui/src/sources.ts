@@ -150,11 +150,17 @@ export function sourceBadge(sourceId: string | null | undefined, sources: readon
   return { id: sourceId, name: sourceId, icon: "folder" };
 }
 
-/// Libellé de la copie réellement jouée d'un titre Spotify (#833) :
-/// « Spotify → Internet Archive (copie trouvée | choisie) ».
-export function resolvedCopyLabel(r: Pick<ResolvedSource, "source_name" | "origin">): string {
+/// Libellé de la copie réellement jouée d'un titre Spotify (#833) ou Deezer
+/// (#1217) : « Spotify → Internet Archive (copie trouvée | choisie) ».
+export function resolvedCopyLabel(r: Pick<ResolvedSource, "source_name" | "origin">, service = "Spotify"): string {
   const origin = r.origin === "chosen" ? t("copie choisie") : t("copie trouvée");
-  return t("Spotify → {source} ({origin})", { source: r.source_name, origin });
+  return t("{service} → {source} ({origin})", { service, source: r.source_name, origin });
+}
+
+/// #1217: a Deezer title without a copy plays its 30 s preview. Told by what
+/// is played being that short while the title is longer; 0 is not known yet.
+export function isDeezerExcerpt(kind: string | undefined, copyKnown: boolean, playedSecs: number | undefined, titleSecs: number | null): boolean {
+  return kind === "deezer" && !copyKnown && !!playedSecs && playedSecs <= 31 && (titleSecs ?? 0) > 35;
 }
 
 /// Page web publique de la copie jouée d'un titre Spotify (#870) : l'URI
