@@ -52,6 +52,14 @@ describe("BluetoothStateRow: adapter state (#1107)", () => {
     expect(row(status("off"))).not.toContain("rfkill");
   });
 
+  it("does not promise the command for a hardware switch", () => {
+    const html = row(status("hard_blocked", { error: "why" }));
+    expect(html).toContain("interrupteur");
+    expect(html).not.toContain("rfkill");
+    expect(html).toContain("pill warn");
+    expect(html).toMatch(/<button[^>]*disabled=""/);
+  });
+
   it("offers a scan only when it can work", () => {
     const disabled = /<button[^>]*disabled=""/;
     expect(row(status("on"))).not.toMatch(disabled);

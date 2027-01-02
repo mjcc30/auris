@@ -13,6 +13,7 @@
 //! (Linux) or as a WASAPI endpoint (Windows). `POST /api/bluetooth/output`
 //! maps the chosen MAC to that output and selects it on the engine.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -31,7 +32,6 @@ mod routes;
 mod tests;
 
 pub use adapter::AdapterState;
-use adapter::parse_show;
 use parse::{
     clean, ctl_failed, is_mac, parse_devices, parse_found, parse_info, parse_version_line,
     resolve_output_name, strip_agent_errors,
@@ -114,6 +114,8 @@ pub struct BluetoothHub {
     bin: String,
     /// How long `scan on` stays active (tests shrink it).
     scan_window: Duration,
+    /// Where the kernel lists the radios (tests point it elsewhere).
+    rfkill_dir: PathBuf,
 }
 
 fn push_log(log: &mut Vec<String>, line: String) {
@@ -144,6 +146,7 @@ impl BluetoothHub {
             inner: Mutex::new(Inner::default()),
             bin: bin.to_string(),
             scan_window,
+            rfkill_dir: PathBuf::from("/sys/class/rfkill"),
         })
     }
 
@@ -244,9 +247,9 @@ impl BluetoothHub {
             push_log(&mut st.log, st.error.clone().unwrap());
         }
         if available {
-            if let Ok(out) = self.run_ctl("show\n").await {
-                st.adapter_state = parse_show(&out);
-                st.adapter_on = st.adapter_state == AdapterState::On;
+            if let Ok(state) = self.adapter_state().await {
+                st.adapter_state = state;
+                st.adapter_on = state == AdapterState::On;
             }
             if let Some(problem) = st.adapter_state.problem() {
                 st.error = Some(problem.to_string());
@@ -360,18 +363,18 @@ impl BluetoothHub {
 
     pub async fn pair(&self, mac: &str) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
-        self.power_on(&format!("appariement {m}")).await?;
+        self.power_on(&format!("pair {m}")).await?;
         self.ctl_simple(
             &format!("agent on\ndefault-agent\npair {m}\n"),
-            format!("appariement {m}"),
+            format!("pair {m}"),
         )
         .await
     }
 
     pub async fn connect(&self, mac: &str) -> ApiResult<BtStatus> {
         let m = Self::check_mac(mac)?;
-        self.power_on(&format!("connexion {m}")).await?;
-        self.ctl_simple(&format!("connect {m}\n"), format!("connexion {m}"))
+        self.power_on(&format!("connect {m}")).await?;
+        self.ctl_simple(&format!("connect {m}\n"), format!("connect {m}"))
             .await
     }
 

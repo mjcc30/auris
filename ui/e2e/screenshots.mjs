@@ -158,7 +158,7 @@ SCENARIOS[1107] = async (page) => {
   };
   for (const [width, height] of [[360, 740], [1280, 800]]) {
     for (const theme of ["dark", "light"]) {
-      for (const state of ["blocked", "off"]) {
+      for (const state of ["blocked", "off", "hard_blocked"]) {
         await open(width, height, theme, state);
         await page.screenshot({ path: join(OUT, `issue-1107-${width}-${theme}-${state}.png`) });
       }

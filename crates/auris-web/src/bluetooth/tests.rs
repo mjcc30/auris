@@ -13,15 +13,16 @@ const UNBLOCK: &str = "sudo rfkill unblock bluetooth";
 
 /// Flag files next to the script change its behaviour: `power.state`
 /// (yes|no|blocked), `stuck`, `agent-broken`, `no-adapter`, `no-daemon`,
-/// `old-bluez` (no `PowerState` line). Received commands go to `cmds.log`.
+/// `old-bluez` (no `PowerState` line). Received commands go to `cmds.log`,
+/// the fake `/sys/class/rfkill` is the `rfkill` folder (see `Fake::radio`).
 const FAKE: &str = r#"#!/bin/sh
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ST="$DIR/power.state"
 [ -f "$ST" ] || echo no > "$ST"
 printf 'Waiting to connect to bluetoothd...'
 [ -f "$DIR/no-daemon" ] && { printf '\r\033[K'; exit 0; }
-printf '\r\033[19P'
-prompt() { printf '\033[0;94m[bluetoothctl]> \033[0m%s\n' "$1"; }
+printf '\r'
+prompt() { printf '\033[0;94m[bluetoothctl]> \033[0m        \b\b\b\b\b\b\b\b%s\n' "$1"; }
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$DIR/cmds.log"
   prompt "$line"
@@ -33,7 +34,7 @@ while IFS= read -r line; do
   if [ -f "$DIR/no-adapter" ]; then echo "No default controller available"; continue; fi
   case "$line" in
     show)
-      printf 'Controller 00:11:22:33:44:55 (public)\n\tManufacturer: 0x0002 (2)\n\tVersion: 0x09 (9)\n\tName: test\n'
+      printf 'Controller 00:11:22:33:44:55 (public)\n\tManufacturer: 0x0131 (305)\n\tVersion: 0x09 (9)\n\tName: test\n\tAlias: test\n\tClass: 0x00000000 (0)\n'
       case "$(cat "$ST")" in
         yes) powered=yes; state=on ;;
         blocked) powered=no; state=off-blocked ;;
@@ -41,7 +42,7 @@ while IFS= read -r line; do
       esac
       printf '\tPowered: %s\n' "$powered"
       [ -f "$DIR/old-bluez" ] || printf '\tPowerState: %s\n' "$state"
-      printf '\tDiscoverable: no\n' ;;
+      printf '\tDiscoverable: no\n\tPairable: no\n\tDiscovering: no\n\tRoles: central\n\tRoles: peripheral\nAdvertising Features:\n\tActiveInstances: 0x00 (0)\n' ;;
     "power on")
       if [ "$(cat "$ST")" = blocked ]; then
         echo "Failed to set power on: org.bluez.Error.Blocked"
@@ -72,6 +73,7 @@ while IFS= read -r line; do
     "connect "*) echo "Connection successful" ;;
   esac
 done
+printf '\033[0;94m[bluetoothctl]> \033[0m\r                           \r'
 "#;
 
 struct Fake {
@@ -97,8 +99,26 @@ impl Fake {
         std::fs::write(self.dir.join(flag), content).unwrap();
     }
 
+    /// Adds an entry to the fake `/sys/class/rfkill`.
+    fn radio(&self, name: &str, kind: &str, soft: u8, hard: u8) {
+        let dir = self.dir.join("rfkill").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, value) in [
+            ("type", kind.to_string()),
+            ("soft", soft.to_string()),
+            ("hard", hard.to_string()),
+        ] {
+            std::fs::write(dir.join(file), format!("{value}\n")).unwrap();
+        }
+    }
+
     fn hub(&self) -> std::sync::Arc<BluetoothHub> {
-        BluetoothHub::with_bin_window(self.bin.to_str().unwrap(), Duration::from_millis(50))
+        let mut hub =
+            BluetoothHub::with_bin_window(self.bin.to_str().unwrap(), Duration::from_millis(50));
+        std::sync::Arc::get_mut(&mut hub)
+            .expect("new hub")
+            .rfkill_dir = self.dir.join("rfkill");
+        hub
     }
 
     fn commands(&self) -> String {
@@ -170,15 +190,86 @@ async fn blocked_adapter_says_how_to_unblock_1107() {
         "{:?}",
         st.error
     );
-    for refused in [
-        message(hub.scan(true).await),
-        message(hub.pair(MAC).await),
-        message(hub.connect(MAC).await),
-    ] {
+    for (what, refused) in refusals(&hub).await {
         assert!(refused.contains(UNBLOCK), "{refused}");
-        assert!(!refused.starts_with("autre:"), "{refused}");
+        assert!(refused.starts_with(what), "{refused}");
     }
     assert!(!fake.commands().contains("scan on"));
+}
+
+/// The refusals of scan, pair and connect, with the English prefix of each.
+async fn refusals(hub: &BluetoothHub) -> [(&'static str, String); 3] {
+    [
+        ("scan: ", message(hub.scan(true).await)),
+        ("pair ", message(hub.pair(MAC).await)),
+        ("connect ", message(hub.connect(MAC).await)),
+    ]
+}
+
+#[tokio::test]
+async fn blocked_radio_on_old_bluez_is_refused_with_the_command_1107() {
+    // no `PowerState` line and no rfkill folder: only `power on` tells
+    let fake = Fake::new("old-blocked", "blocked");
+    fake.set("old-bluez", "");
+    let hub = fake.hub();
+    assert_eq!(json(&hub.refresh().await)["adapter_state"], "off");
+    for (_, refused) in refusals(&hub).await {
+        assert!(refused.contains(UNBLOCK), "{refused}");
+    }
+}
+
+#[tokio::test]
+async fn old_bluez_reads_the_soft_block_from_rfkill_1107() {
+    // as measured on a Raspberry Pi
+    let fake = Fake::new("rfkill", "blocked");
+    fake.set("old-bluez", "");
+    fake.radio("rfkill0", "bluetooth", 1, 0);
+    fake.radio("rfkill1", "wlan", 0, 0);
+    let st = fake.hub().refresh().await;
+    assert_eq!(json(&st)["adapter_state"], "blocked");
+    assert!(
+        st.error.as_deref().is_some_and(|e| e.contains(UNBLOCK)),
+        "{:?}",
+        st.error
+    );
+}
+
+#[tokio::test]
+async fn hard_block_does_not_promise_unblock_1107() {
+    for (name, old) in [("hard", false), ("hard-old", true)] {
+        let fake = Fake::new(name, "blocked");
+        if old {
+            fake.set("old-bluez", "");
+        }
+        fake.radio("rfkill0", "bluetooth", 0, 1);
+        let hub = fake.hub();
+        let st = hub.refresh().await;
+        assert_eq!(json(&st)["adapter_state"], "hard_blocked", "old: {old}");
+        let mut messages = vec![st.error.expect("a reason")];
+        messages.extend(refusals(&hub).await.map(|(_, refused)| refused));
+        for m in messages {
+            assert!(m.contains("switch"), "{m}");
+            assert!(!m.contains("rfkill unblock bluetooth"), "{m}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn one_of_two_adapters_blocked_is_not_blocked_1107() {
+    // `show` does not say which hciN it describes
+    let fake = Fake::new("two", "no");
+    fake.set("old-bluez", "");
+    fake.radio("rfkill0", "bluetooth", 1, 0);
+    fake.radio("rfkill1", "bluetooth", 0, 0);
+    assert_eq!(json(&fake.hub().refresh().await)["adapter_state"], "off");
+}
+
+#[tokio::test]
+async fn blocked_wifi_says_nothing_about_bluetooth_1107() {
+    let fake = Fake::new("wlan", "no");
+    fake.set("old-bluez", "");
+    fake.radio("rfkill0", "wlan", 1, 1);
+    assert_eq!(json(&fake.hub().refresh().await)["adapter_state"], "off");
 }
 
 #[tokio::test]
@@ -287,6 +378,7 @@ async fn scan_erreur_claire_si_power_on_bloque_542() {
     fake.set("stuck", ""); // power on has no effect
     let refused = message(fake.hub().scan(true).await);
     assert!(refused.contains("stays off"), "{refused}");
+    assert!(refused.contains(UNBLOCK), "{refused}");
     assert!(!refused.starts_with("autre:"), "{refused}");
 }
 

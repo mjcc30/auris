@@ -734,6 +734,8 @@
   "Utiliser comme sortie": "Use as output",
   "Sorties Bluetooth": "Bluetooth outputs",
   "Bloqué par le système": "Blocked by the system",
+  "Bloqué par un interrupteur": "Blocked by a switch",
+  "Un interrupteur ou un bouton bloque la radio Bluetooth sur la machine d'Auris. Réactivez la radio avec lui, puis réessayez.": "A switch or button blocks the Bluetooth radio on the machine that runs Auris. Turn the radio back on with it, then try again.",
   "Aucun adaptateur": "No adapter",
   "État inconnu": "Unknown state",
   "Le système bloque la radio Bluetooth. Lancez une fois cette commande sur la machine d'Auris, puis réessayez :": "The system blocks the Bluetooth radio. Run this command once on the machine that runs Auris, then try again:",

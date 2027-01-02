@@ -14,11 +14,12 @@ export function BluetoothStateRow({ st, enabled, busy, onScan }: {
   onScan: () => void;
 }) {
   const state = st?.available ? st.adapter_state : null;
-  const dead = state === "blocked" || state === "absent"; // a scan cannot work
+  const dead = state === "blocked" || state === "hard_blocked" || state === "absent"; // a scan cannot work
   const pill = {
     on: t("Adaptateur allumé"),
     off: t("Adaptateur éteint"),
     blocked: t("Bloqué par le système"),
+    hard_blocked: t("Bloqué par un interrupteur"),
     absent: t("Aucun adaptateur"),
     unknown: t("État inconnu"),
   };
@@ -35,6 +36,8 @@ export function BluetoothStateRow({ st, enabled, busy, onScan }: {
         {" "}<code style={{ userSelect: "all" }}>sudo rfkill unblock bluetooth</code>
       </>
     );
+  } else if (state === "hard_blocked") {
+    desc = t("Un interrupteur ou un bouton bloque la radio Bluetooth sur la machine d'Auris. Réactivez la radio avec lui, puis réessayez.");
   } else if (state === "absent") {
     desc = t("Aucun adaptateur Bluetooth sur la machine d'Auris.");
   } else if (state === "unknown") {

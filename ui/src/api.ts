@@ -242,7 +242,7 @@ export interface BtStatus {
   os: string;
   adapter_on: boolean;
   /** Why `adapter_on` is false (#1107). */
-  adapter_state: "on" | "off" | "blocked" | "absent" | "unknown";
+  adapter_state: "on" | "off" | "blocked" | "hard_blocked" | "absent" | "unknown";
   scanning: boolean;
   devices: BtDevice[];
   found: BtDevice[];
