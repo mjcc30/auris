@@ -53,7 +53,7 @@ crc32fast = "1.5"
 fs2 = "0.4"
 walkdir = "3"
 tokio-tungstenite = "0.30"
-smb2 = "0.43"
+smb2 = "0.46"
 reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
 rss = "2"
 md-5 = "0.10"
