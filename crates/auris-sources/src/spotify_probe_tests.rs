@@ -126,9 +126,7 @@ fn track_entry_builds_playable_entry_872() {
     assert!(!e.is_dir);
     assert_eq!(e.name, "Rick Astley — Never Gonna Give You Up");
     assert_eq!(e.uri, format!("src://sp/track/{ID}"));
-    // the full title plays, found on another source (#666): its format is
-    // not known before the title is opened (#1209)
-    assert_eq!(e.format, None);
+    assert_eq!(e.format, Some(AudioFormat::CodecOnly { codec: Codec::Mp3 }));
     let m = e.meta.expect("meta filled (#833)");
     assert_eq!(m.title, "Never Gonna Give You Up");
     assert_eq!(m.artist, "Rick Astley");

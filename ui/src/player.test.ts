@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fmtAlbum, fmtFormat, fmtPcmKbps, fmtPlaytime, hasBitDepth, liveOverride, nextRepeatMode, progressPct, trackCover } from "./player";
+import { fmtAlbum, fmtFormat, fmtPcmKbps, fmtPlaytime, hasBitDepth, liveOverride, nextRepeatMode, progressPct, searchRowFormat, trackCover } from "./player";
 
 describe("fmtPlaytime", () => {
   it("formate en h:mm:ss avec zéros devant", () => {
@@ -92,6 +92,27 @@ describe("fmtFormat, codecs avec perte (#1209)", () => {
     expect(fmtFormat({ kind: "dsd", sample_rate: 2822400, channels: 2 })).toBe("DSD64 · 2 ch");
     expect(fmtFormat({ kind: "pcm", sample_rate: 96000, bits: 24, channels: 2 })).toBe("pcm · 96.0k · 24b · 2ch");
     expect(fmtFormat({ kind: "pcm", codec: "other", sample_rate: 96000, bits: 24 })).toBe("pcm · 96.0k · 24b");
+  });
+});
+
+describe("searchRowFormat (#1209)", () => {
+  it("no format: null, the row keeps « Piste »", () => {
+    expect(searchRowFormat(null)).toBeNull();
+    expect(searchRowFormat(undefined)).toBeNull();
+  });
+  it("lossless or unknown codec: bits and rate, as before", () => {
+    expect(searchRowFormat({ kind: "pcm", codec: "flac", sample_rate: 96000, bits: 24, channels: 2 })).toBe("24 bits / 96 kHz");
+    expect(searchRowFormat({ kind: "pcm", sample_rate: 44100, bits: 16, channels: 2 })).toBe("16 bits / 44 kHz");
+    expect(searchRowFormat({ kind: "pcm", codec: "other", sample_rate: 44100, bits: 16 })).toBe("16 bits / 44 kHz");
+  });
+  it("lossy codec: the fmtFormat label, never « Piste » nor bits", () => {
+    expect(searchRowFormat({ kind: "pcm", codec: "aac", sample_rate: 44100, bits: 16 })).toBe("AAC · 44.1 kHz");
+    expect(searchRowFormat({ kind: "pcm", codec: "opus", sample_rate: 48000, bits: 32 })).toBe("OPUS · 48 kHz");
+    expect(searchRowFormat({ kind: "pcm", codec: "wma", sample_rate: 44100, bits: 16 })).toBe("WMA · 44.1 kHz");
+  });
+  it("dsd and codec-only entries keep « Piste » (null), as before", () => {
+    expect(searchRowFormat({ kind: "dsd", sample_rate: 2822400, channels: 2 })).toBeNull();
+    expect(searchRowFormat({ kind: "codec", codec: "mp3" })).toBeNull();
   });
 });
 

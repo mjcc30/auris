@@ -48,6 +48,18 @@ export function fmtFormat(f: AudioFormat): string {
   return [f.kind, sr, bits, ch].filter(Boolean).join(" · ");
 }
 
+/** Format column of a « Sources externes » search row (#1209). Lossless or
+ * unknown codec: bits and rate, as before. A lossy codec has no bit depth,
+ * so its fmtFormat label (« AAC · 44.1 kHz ») replaces « Piste ». No format,
+ * DSD or codec-only entry: null, the row keeps « Piste » as before. */
+export function searchRowFormat(f: AudioFormat | null | undefined): string | null {
+  if (!f || f.kind !== "pcm") return null;
+  if (!f.codec || f.codec === "other" || hasBitDepth(f.codec)) {
+    return `${f.bits} bits / ${Math.round((f.sample_rate ?? 0) / 1000)} kHz`;
+  }
+  return fmtFormat(f);
+}
+
 /// Débit PCM réel décodé, « honest lossless » (#123) :
 /// « 4608 kbps (FLAC 96 kHz/24 bits) », « 1411 kbps (FLAC 44.1 kHz/16 bits) » ;
 /// pour le DSD, l'équivalent kbps : « 5645 kbps (DSD64) ».
