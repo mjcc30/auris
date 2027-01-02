@@ -5,11 +5,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { AudioDevice, BtStatus, Settings } from "../api";
+import type { AudioDevice, BtDevice, BtStatus, Settings } from "../api";
 import { deviceOptionLabel } from "../components/PlayerBar";
 
 import { BluetoothCard } from "./Settings";
-import { BluetoothStateRow } from "./settings/BluetoothCard";
+import { BluetoothStateRow, splitDevices } from "./settings/BluetoothCard";
 
 const settings = {
   bluetooth: { enabled: true, auto_connect: true, preferred: "58:4C:9A:01:02:03" },
@@ -72,6 +72,22 @@ describe("BluetoothStateRow: adapter state (#1107)", () => {
   it("says when there is no adapter or no service", () => {
     expect(row(status("absent"))).toContain("Aucun adaptateur Bluetooth");
     expect(row(status("unknown"))).toContain("bluetoothd");
+  });
+});
+
+describe("splitDevices: ours and the neighbours' (#1107)", () => {
+  const device = (mac: string, more: Partial<BtDevice> = {}): BtDevice => ({
+    mac, name: mac, paired: false, trusted: false, connected: false, audio: false, output_name: null, ...more,
+  });
+  const macs = (list: BtDevice[]) => list.map((d) => d.mac);
+
+  it("keeps a device only seen nearby out of our devices", () => {
+    const { ours, nearby } = splitDevices({
+      devices: [device("paired", { paired: true }), device("trusted", { trusted: true }), device("linked", { connected: true }), device("neighbour")],
+      found: [device("paired"), device("neighbour"), device("new")],
+    });
+    expect(macs(ours)).toEqual(["paired", "trusted", "linked"]);
+    expect(macs(nearby)).toEqual(["neighbour", "new"]);
   });
 });
 

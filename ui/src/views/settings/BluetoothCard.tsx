@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "../../Icon";
-import { api, type BluetoothSettings, type BtStatus, type Settings } from "../../api";
+import { api, type BluetoothSettings, type BtDevice, type BtStatus, type Settings } from "../../api";
 import { Switch } from "../../components/Switch";
 import { t } from "../../i18n";
 import { SetRow, type UpdateSettingsFn } from "./primitives";
@@ -62,6 +62,16 @@ export function BluetoothStateRow({ st, enabled, busy, onScan }: {
   );
 }
 
+/** Our devices (paired, trusted or connected) and those only seen nearby (#1107). */
+export function splitDevices({ devices, found }: Pick<BtStatus, "devices" | "found">) {
+  const mine = (d: BtDevice) => d.paired || d.trusted || d.connected;
+  const known = new Set(devices.map((d) => d.mac));
+  return {
+    ours: devices.filter(mine),
+    nearby: [...devices.filter((d) => !mine(d)), ...found.filter((d) => !known.has(d.mac))],
+  };
+}
+
 // Bluetooth A2DP audio output card (BlueZ bluetoothctl / OS audio endpoints, #34).
 export function BluetoothCard({ settings, updateSettings, say }: {
   settings: Settings;
@@ -92,6 +102,8 @@ export function BluetoothCard({ settings, updateSettings, say }: {
     finally { setBusy(""); load(); }
   };
 
+  const { ours, nearby } = splitDevices(st ?? { devices: [], found: [] });
+
   return (
     <section className="set-card">
       <h2>{t("Bluetooth")} — {t("Sortie audio")}</h2>
@@ -107,10 +119,10 @@ export function BluetoothCard({ settings, updateSettings, say }: {
       </SetRow>
       <BluetoothStateRow st={st} enabled={bt.enabled} busy={busy !== ""}
         onScan={() => run(st?.scanning ? t("Arrêter le scan") : t("Rechercher des appareils"), () => api.bluetoothScan(!st?.scanning))} />
-      {st && st.found.length > 0 && (
+      {nearby.length > 0 && (
         <SetRow label={t("Appareils détectés")} desc={t("Résultats du dernier scan Bluetooth.")}>
           <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
-            {st.found.map((d) => (
+            {nearby.map((d) => (
               <div key={d.mac} style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <span>{d.name || d.mac}</span>
                 <button className="btn sm" disabled={busy !== ""} onClick={() => run(t("Appairer"), () => api.bluetoothPair(d.mac))}>{t("Appairer")}</button>
@@ -119,10 +131,10 @@ export function BluetoothCard({ settings, updateSettings, say }: {
           </div>
         </SetRow>
       )}
-      {st && st.devices.length > 0 && (
+      {ours.length > 0 && (
         <SetRow label={t("Appareils connus")} desc={t("Appareils appairés (BlueZ).")}>
           <div style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-end" }}>
-            {st.devices.map((d) => (
+            {ours.map((d) => (
               <div key={d.mac} style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
                 <span>{d.name || d.mac}{d.audio ? " · A2DP" : ""}</span>
                 {d.connected && <span className="pill ok">{t("Connecté")}</span>}
