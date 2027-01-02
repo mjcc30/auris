@@ -195,6 +195,11 @@ bibliothèque sous SQLite (#1166), la mise à jour depuis les Réglages des inst
 système Linux (#984), le Bluetooth sous Linux (#1107), les radios web en HLS (#1145) et
 les pages sur téléphone (#1133).
 
+## v0.9.3 — Correctifs
+
+Les programmes ARM démarrent sur Debian 12 et Raspberry Pi OS 12 (#1223) ; voir le
+[journal des versions](CHANGELOG.md) (en anglais).
+
 ## Post-v1.0.0 — feuille de route (2027 S2)
 
 Ordonnancement WSJF (valeur utilisateur + risque réduit) / (effort dev + coût

@@ -11,7 +11,7 @@
 # rpm 6 builds a debug package by default and fails on an empty one.
 %global debug_package %{nil}
 Name:           auris
-Version:        0.9.2
+Version:        0.9.3
 Release:        1%{?dist}
 Summary:        Lecteur audiophile style Volumio
 License:        AGPL-3.0-only
