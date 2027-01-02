@@ -33,8 +33,9 @@ another origin (`Origin` host other than `Host` / `X-Forwarded-Host`) get a
 }
 ```
 
-`resolved` (#833) is present only when `current.uri` starts with `spotify:`:
-the copy actually played, read from the match memory — `origin` is `"chosen"`
+`resolved` (#833) is present only for a Spotify track or a track of a Deezer
+source (#1217) whose copy is known: the copy actually played, read from the
+match memory — `origin` is `"chosen"`
 (the user picked it, #832) or `"search"` (found by the automatic matching,
 remembered for the life of the process). Plain reads, no network; absent for
 every other track. A track `format` may also be `{"kind":"codec","codec":"mp3"}`

@@ -223,10 +223,15 @@ fn seconde_source_spotify_refusee_737() {
 
 /// In-memory stand-in for the library's `match_overrides` tree.
 #[derive(Default)]
-struct MemStore(std::sync::Mutex<HashMap<String, String>>);
+struct MemStore(
+    std::sync::Mutex<HashMap<String, String>>,
+    /// Number of reads.
+    std::sync::atomic::AtomicUsize,
+);
 
 impl MatchOverrides for MemStore {
     fn get(&self, key: &str) -> Option<String> {
+        self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.0.lock().unwrap().get(key).cloned()
     }
     fn set(&self, key: &str, chosen: &str) -> Result<()> {
@@ -282,6 +287,7 @@ fn resolved_copy_lit_la_memoire_des_correspondances_833() {
     assert_eq!(r.uri, "https://cdn.example.com/x.mp3");
 
     // a Deezer track played from its full copy names it too (#666)
+    m.add(deezer_source("dz")).unwrap();
     m.spotify_cache
         .lock()
         .unwrap()
@@ -289,6 +295,41 @@ fn resolved_copy_lit_la_memoire_des_correspondances_833() {
     let r = m.resolved_copy("src://dz/track/1").unwrap();
     assert_eq!(r.uri, "src://yt/video/full");
     assert_eq!(r.origin, ResolvedOrigin::Search);
+    // no copy known for that one
+    assert!(m.resolved_copy("src://dz/track/2").is_none());
+}
+
+fn deezer_source(id: &str) -> Source {
+    Source {
+        id: id.into(),
+        name: "Deezer".into(),
+        kind: SourceKind::Deezer,
+        enabled: true,
+    }
+}
+
+#[test]
+fn resolved_copy_reads_the_choices_only_for_a_track_with_copies_1217() {
+    let m = mgr_with(&["yt"]);
+    m.add(deezer_source("dz")).unwrap();
+    let store = Arc::new(MemStore::default());
+    let choices: Arc<dyn MatchOverrides> = store.clone();
+    m.set_match_overrides(&choices);
+    let reads = || store.1.load(std::sync::atomic::Ordering::SeqCst);
+
+    for uri in [
+        "src://yt/video/x",
+        "src://yt/track/1",
+        "src://dz/album/1",
+        "src://gone/track/1",
+        "https://example.com/x.mp3",
+    ] {
+        assert!(m.resolved_copy(uri).is_none(), "{uri}");
+    }
+    assert_eq!(reads(), 0);
+
+    assert!(m.resolved_copy("src://dz/track/1").is_none());
+    assert_eq!(reads(), 1);
 }
 
 #[test]
@@ -309,7 +350,11 @@ fn manager_still_answers_after_a_panic_in_a_lock_holder_615() {
 
     assert_eq!(m.list().len(), 2);
     assert!(m.get("a").is_some());
-    assert!(m.resolved_copy("spotify:track:x").is_none());
+    // a valid id: an invalid one is answered before any lock is taken
+    assert!(
+        m.resolved_copy("spotify:track:4cOdK2wGLETKBW3PvgPWqT")
+            .is_none()
+    );
     m.set_enabled("a", false).unwrap();
     m.remove("b").unwrap();
     assert_eq!(m.list().len(), 1);

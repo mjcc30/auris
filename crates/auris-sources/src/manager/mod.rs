@@ -176,9 +176,12 @@ impl SourcesManager {
     /// Copy actually played for a `spotify:track:<id>` URI (#833) or a
     /// Deezer track (#666): the user's chosen copy (match memory) first, else
     /// the one found by the automatic search (process cache). Plain reads, no
-    /// network; `None` when no copy is known.
+    /// network; `None` when no copy is known, and at once for any other URI.
     pub fn resolved_copy(&self, uri: &str) -> Option<ResolvedSource> {
-        let key = crate::spotify_match::track_key(uri).unwrap_or_else(|_| uri.to_string());
+        let key = match crate::spotify_match::track_key(uri) {
+            Ok(key) => key,
+            Err(_) => self.deezer_track_id(uri).map(|_| uri.to_string())?,
+        };
         let chosen = self
             .match_overrides
             .read_or_recover()

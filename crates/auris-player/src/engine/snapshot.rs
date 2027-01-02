@@ -9,8 +9,8 @@ use auris_core::PlayerState;
 use super::{ResolvedLookup, lock};
 
 /// Copy of the state with the ICY title of a live stream (#672) and the copy
-/// actually played for a `spotify:` track (#833). Plain memory reads, cheap
-/// enough for the 500 ms clock.
+/// actually played for a Spotify (#833) or Deezer (#1217) track. The lookup
+/// answers at once for any other title, cheap enough for the 500 ms clock.
 pub(super) fn snapshot(
     state: &RwLock<PlayerState>,
     resolved_lookup: &RwLock<Option<ResolvedLookup>>,
@@ -22,11 +22,9 @@ pub(super) fn snapshot(
     if st.is_live {
         st.set_stream_title(auris_sources::radio_title(&uri));
     }
-    if uri.starts_with("spotify:") {
-        let f = lock::read(resolved_lookup).clone();
-        if let Some(f) = f {
-            st.resolved = f(&uri);
-        }
+    let f = lock::read(resolved_lookup).clone();
+    if let Some(f) = f {
+        st.resolved = f(&uri);
     }
     st
 }
@@ -35,9 +33,10 @@ pub(super) fn snapshot(
 mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use auris_core::{Track, WsEvent};
+    use auris_core::{ResolvedOrigin, ResolvedSource, Track, WsEvent};
 
     use super::super::{lock, tests::preload_test_engine};
 
@@ -60,6 +59,29 @@ mod tests {
             let _ = sock.read(&mut buf);
         });
         url
+    }
+
+    /// Whatever the address: the lookup decides which titles have copies.
+    #[test]
+    fn a_deezer_title_carries_its_copy_1217() {
+        let engine = preload_test_engine("src://local/next.wav");
+        *lock::write(&engine.resolved_lookup) = Some(Arc::new(|uri: &str| {
+            (uri == "src://dz/track/1").then(|| ResolvedSource {
+                uri: "src://yt/video/full".into(),
+                source_id: "yt".into(),
+                source_name: "YouTube".into(),
+                origin: ResolvedOrigin::Search,
+            })
+        }));
+        lock::write(&engine.state).current =
+            Some(Track::new("src://dz/track/1".into(), "dz".into()));
+        let mut events = engine.events.subscribe();
+        engine.publish();
+        let WsEvent::State(st) = events.try_recv().unwrap() else {
+            panic!("not a state")
+        };
+        let copy = st.resolved.as_ref().expect("no copy");
+        assert_eq!(copy.uri, "src://yt/video/full");
     }
 
     #[test]
