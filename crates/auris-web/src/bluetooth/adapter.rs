@@ -126,7 +126,7 @@ impl BluetoothHub {
         // read first: no `power on` without an adapter or a service that answers
         let mut state = self.adapter_state().await?;
         if state == AdapterState::Off {
-            match self.act(&["power", "on"]).await? {
+            match self.act(&["power", "on"], None).await? {
                 Ok(()) => return Ok(()),
                 // bluez without `PowerState` only says here that the radio is blocked
                 Err(why) if why.contains("org.bluez.Error.Blocked") => {

@@ -48,6 +48,33 @@ async fn pair_and_connect_wait_for_a_late_answer_1107() {
 }
 
 #[tokio::test]
+async fn routes_give_bluetoothctl_only_a_checked_address_1107() {
+    let fake = Fake::new("routes", "yes");
+    let (s, _) = state(&fake, fake.hub(), "");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/api/bluetooth", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, crate::router(s)).await.unwrap() });
+    let http = reqwest::Client::new();
+    let post = |route: &str, mac: &str| {
+        http.post(format!("{base}/{route}"))
+            .json(&serde_json::json!({ "mac": mac }))
+            .send()
+    };
+    for route in ["pair", "connect", "disconnect", "trust", "remove", "output"] {
+        let refused = post(route, "+A:BB:CC:DD:EE:FF").await.unwrap();
+        assert_eq!(refused.status(), 400, "{route}");
+        let body = refused.text().await.unwrap();
+        assert!(body.contains("invalid MAC address"), "{route}: {body}");
+    }
+    assert_eq!(fake.commands(), "");
+
+    let done = post("disconnect", " aa:bb:cc:00:00:0f ").await.unwrap();
+    assert_eq!(done.status(), 200);
+    let log = fake.commands();
+    assert!(log.starts_with("disconnect AA:BB:CC:00:00:0F\n"), "{log}");
+}
+
+#[tokio::test]
 async fn a_refused_action_says_why_1107() {
     let fake = Fake::new("refuse", "yes");
     fake.set("refuse", "");
