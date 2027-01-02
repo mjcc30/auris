@@ -63,7 +63,7 @@ Default timeout 10 s ; the process is killed if non-compliant (no valid JSON).
 
 - Child process with a cleaned environment (no core secrets), working directory
   `<data_dir>/plugins/<id>/`.
-- No direct access to the core's sled database or network; the network is left
+- No direct access to the core's database or network; the network is left
   to the plugin (it needs it) but logged (dns/logs) in debug mode.
 - Max message size: 8 MB. A plugin that overflows is disabled.
 

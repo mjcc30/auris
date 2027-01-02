@@ -1,4 +1,5 @@
-//! A library on a disk whose free space the test gives.
+//! A library still on sled, as when it cannot be converted, on a disk whose free
+//! space the test gives.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,8 +30,8 @@ impl Drop for Fixture {
 }
 
 impl Library {
-    /// `free` replaces the reading of the free space of the disk.
-    fn open_on(
+    /// On sled. `free` replaces the reading of the free space of the disk.
+    pub(crate) fn open_on(
         dir: &Path,
         sources: Arc<SourcesManager>,
         free: Option<FreeBytes>,

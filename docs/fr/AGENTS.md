@@ -68,7 +68,7 @@ python3 tools/i18n-audit.py                             # toute clé t("...") do
 ## Architecture en une page
 
 Workspace Cargo : `auris-core` (modèles + settings), `auris-sources` (NAS, radios,
-cloud), `auris-store` (port de stockage ; adaptateur sled utilisé, SQLite désactivé par défaut),
+cloud), `auris-store` (port de stockage ; adaptateur SQLite utilisé, sled pour les anciennes bibliothèques),
 `auris-library` (index/recherche), `auris-player` (décode symphonia/ffmpeg,
 DSD→DoP, moteur + mixer crossfade, DSP eq/karaoké/automix), `auris-web` (API REST +
 WebSocket, UI embarquée), `auris-updater` (self-update). UI React/TS dans `ui/src`

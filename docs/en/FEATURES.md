@@ -25,7 +25,7 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
 - [x] Multiple sources: local folder (mounted NTFS), **USB** (removable disk detection), SMB, HTTP, UPnP/DLNA, webradio
 - [x] UPnP/DLNA source (SSDP discovery, ContentDirectory browsing)
 - [x] Webradios (m3u/m3u8) and direct HTTP URLs
-- [x] Source scan, sled index, metadata + covers
+- [x] Source scan, SQLite index, metadata + covers
 - [x] Full-text search (global bar + library): results **artists + albums + tracks** ; album pages and **artist** pages (cover, albums, all tracks, "Play all")
 - [x] Source management from the UI à la Nova (cards with a toggle, 2-column edit modal, add via local/USB/NAS/radio/HTTP tabs) — add/edit (PUT)/delete/enable, persisted in `config.toml`
 - [x] UI compliant with the brand guidelines (dark theme `#121212`, accent `#D4AF37`, SVG icons, global search in the top bar)
@@ -91,7 +91,7 @@ kanban ticket with acceptance criteria (see [USER_STORIES.md](USER_STORIES.md)).
       audio callback (local DAC and "Play here"), sliders in Settings > Equalizer
 - [x] **"Now playing" panel** (Volumio Nova style): click the player bar cover →
       3-tab side panel — **Cover** (large cover, artist, album, format/year/genre),
-      **Info** (artist Wikipedia bio cached in sled, album info, embedded file comment),
+      **Info** (artist Wikipedia bio cached in the library, album info, embedded file comment),
       **Lyrics** (synced LRC lyrics with the active line followed in real time; source:
       embedded USLT/LYRICS tag first, fallback [lrclib.net](https://lrclib.net) via
       `GET /api/lyrics/{track_id}` and `GET /api/infos/{track_id}`)

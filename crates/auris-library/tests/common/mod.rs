@@ -61,6 +61,39 @@ pub fn open(root: &Path) -> Library {
     Library::open(&root.join("db"), sources).unwrap()
 }
 
+/// Puts the library of `root/db` back on sled, as Auris 0.9 kept it: the next
+/// start converts it. No library may be open.
+#[allow(dead_code)] // most tests only need the current one
+pub fn back_on_sled(root: &Path) {
+    let dir = root.join("db");
+    let no_picture = &mut |_: &[u8]| unreachable!("no picture of before #935");
+    let from = auris_store::open_library(&dir, no_picture).unwrap();
+    let to = auris_store::open_sled(&dir, None).unwrap();
+    {
+        let (view, mut change) = (from.long_view().unwrap(), to.change().unwrap());
+        let mut tracks = Vec::new();
+        view.each_track(&mut |t| tracks.push(t)).unwrap();
+        tracks.iter().for_each(|t| change.put_track(t).unwrap());
+        for (key, album) in view.albums().unwrap() {
+            change.put_album(&key, &album).unwrap();
+        }
+        for (key, artist) in view.artists().unwrap() {
+            change.put_artist(&key, &artist).unwrap();
+        }
+        for t in &tracks {
+            let picture = view.cover(&t.id).unwrap();
+            change.set_cover(&t.id, picture.as_ref()).unwrap();
+        }
+        change.replace_all(&view.user_data().unwrap()).unwrap();
+        change.commit().unwrap();
+    }
+    drop((from, to));
+    for name in ["sqlite", "sqlite-wal", "sqlite-shm", "lock"] {
+        let _ = std::fs::remove_file(dir.join(format!("library.{name}")));
+    }
+    assert!(!dir.join("library.sqlite").exists());
+}
+
 pub fn scan(lib: &Library) {
     let st = try_scan(lib);
     assert_eq!(st.errors, 0, "{:?}", st.last_error);

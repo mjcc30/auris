@@ -1,7 +1,7 @@
 # ADR-0004 — Le stockage derrière un port
 
-- Statut : accepté
-- Date : 2026-12-31 (#1166)
+- Statut : accepté, SQLite est la base par défaut
+- Date : 2026-12-31, modifié le 2027-01-02 (#1166)
 
 ## Contexte
 
@@ -31,22 +31,22 @@ Une crate à part, `auris-store`, se tient entre la bibliothèque et la base.
 - La CI refuse un moteur de base dans toute autre crate (projection
   `auris-cargo-workspace`).
 
-Auris utilise l'adaptateur `sled`, sur les mêmes dossiers qu'avant, jusqu'à la
-conversion de ses données. Celui qui le remplace est SQLite, un seul fichier
-`library.sqlite` : journal synchronisé à chaque commit, une connexion qui écrit et
+La bibliothèque est dans SQLite, un seul fichier `library.sqlite` : journal synchronisé à chaque commit, une connexion qui écrit et
 deux qui lisent, une somme de contrôle par ligne, une vérification complète à
-l'ouverture, et un fichier verrou contre un second Auris.
+l'ouverture, et un fichier verrou contre un second Auris. L'adaptateur `sled`
+reste pour la bibliothèque d'un Auris plus ancien, et pour un disque où SQLite ne
+peut pas servir.
 
 ### La conversion
 
-Elle est désactivée : seule `AURIS_LIBRARY_STORE=sqlite` l'active, jusqu'à ce que
-SQLite soit la valeur par défaut. Elle a lieu au démarrage qui trouve une
-bibliothèque `sled` et pas de `library.sqlite`.
+Elle a lieu au démarrage qui trouve une bibliothèque `sled` et pas de
+`library.sqlite`. Rien ne la désactive : revenir à `sled` montrerait une ancienne
+bibliothèque, sans les nouveaux favoris.
 
 - **L'ancien dossier ne change jamais.** `sled` écrit dans son dossier dès qu'il
-  l'ouvre : c'est une copie qui est lue. L'ancien dossier est conservé, et verrouillé
-  tant qu'Auris tourne : un second Auris est refusé, même plus ancien ou sans la
-  variable.
+  l'ouvre : c'est une copie qui est lue. L'ancien dossier est conservé pendant deux
+  versions, et verrouillé tant qu'Auris tourne : un second Auris est refusé, même
+  plus ancien.
 - **Tout ou rien.** Tout est fait dans `library-convert`, les données de
   l'utilisateur d'abord, puis relu et comparé. La dernière étape renomme un fichier
   complet et synchronisé. Après un arrêt à n'importe quel moment, le démarrage
@@ -66,8 +66,11 @@ bibliothèque `sled` et pas de `library.sqlite`.
   journal dit ce qui n'a pas pu être lu, sauf quand c'est la toute fin du fichier qui
   est endommagée : `sled` la prend pour une écriture interrompue et l'abandonne sans
   rien dire, avec ou sans la conversion.
-- **Une fois convertie**, la bibliothèque ne relit plus l'ancien dossier. Si un Auris
-  plus ancien l'a utilisé depuis, un avertissement le dit. Un `library.sqlite`
+- **Une fois convertie**, la bibliothèque ne relit plus l'ancien dossier. Un Auris
+  plus ancien que l'on réinstalle l'ouvre : la bibliothèque est comme avant la
+  conversion, sans ce qui a changé depuis. De retour sur le nouveau, elle est comme
+  il l'avait laissée, sans ce que l'ancien a changé, et un avertissement le dit. Une
+  remise à zéro supprime aussi l'ancien dossier. Un `library.sqlite`
   endommagé arrête le démarrage, comme un dossier `sled` endommagé : ni bibliothèque
   vide, ni retour silencieux à l'ancienne.
 

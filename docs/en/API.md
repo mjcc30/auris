@@ -117,7 +117,7 @@ socket.io, what changes the queue runs in the order it was sent, and `stop` or
 | GET | `/api/library/cover/{track_id}` | image (JPEG/PNG) |
 | GET | `/api/lyrics/{track_id}` | lyrics: `{source: "tag"|"lrclib"|"none", plain, synced: [[secs, line], ...]}` — embedded USLT/LYRICS (LRC) tag first, fallback [lrclib.net](https://lrclib.net); unknown track → 400. A track outside the library (Spotify link, direct URL — deliberately not recorded, #777) falls back to the engine's current or queued track with the same id (#833): `{source: "none"}` with empty lyrics, never probing the stream or querying lrclib |
 | GET | `/api/lyrics/lookup?artist=...&title=...` | lyrics by artist and title, for the track a web radio announces (#672): same shape as `/api/lyrics/{track_id}` with `track_id: null`, read from lrclib.net only (`source`: `lrclib` / `none`); a blank `artist` or `title` answers `none` without any request. The player state (`/api/state`, WebSocket) gives the pair in `stream_track: {artist, title}`, parsed from the ICY `stream_title` and absent when the station sends no `Artist - Title` |
-| GET | `/api/infos/{track_id}` | now-playing info: metadata, `album_info`, `comment` (COMM tag) and the artist's Wikipedia `bio` (`bio_source`: `cache` sled / `wikipedia` / `none`); unknown track → 400. Same out-of-library fallback as `/api/lyrics` (#833): the track fields the server already knows, `bio` read from the sled cache only (no Wikipedia query, no library write), `album_info`/`musicbrainz` null |
+| GET | `/api/infos/{track_id}` | now-playing info: metadata, `album_info`, `comment` (COMM tag) and the artist's Wikipedia `bio` (`bio_source`: `cache` library / `wikipedia` / `none`); unknown track → 400. Same out-of-library fallback as `/api/lyrics` (#833): the track fields the server already knows, `bio` read from the sled cache only (no Wikipedia query, no library write), `album_info`/`musicbrainz` null |
 | GET | `/api/library/albums/{id}/export` | exports the album as ZIP (tracks + covers) |
 | POST | `/api/library/scan` | `{source_id?}` starts a scan (all sources if omitted) |
 | GET | `/api/library/scan/status` | scan progress |
@@ -391,7 +391,7 @@ to the Default Media Receiver (`CC1AD845`); a format change re-LOADs the stream.
 | GET | `/share/{token}/cover/{track_id}` | cover of a track of the link, any kind (`image/jpeg`, `Cache-Control: no-store`; 204 without a stored cover, 404 out of the share or for an unknown, revoked or expired link). `cover_url` of the public JSON points here (#1111) |
 
 Expired links are purged on read; the factory reset deletes them (stored in
-the library, sled tree `shares`). "Share" buttons: player bar (current
+the library). "Share" buttons: player bar (current
 track), album page, playlist detail; management in Settings > Sharing.
 
 ## Subsonic API (server — #79, #103, #840, #1086)

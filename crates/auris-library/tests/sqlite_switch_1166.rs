@@ -1,39 +1,20 @@
-//! `AURIS_LIBRARY_STORE=sqlite`: the library moves from sled to SQLite at the
-//! first start that has it. What a conversion can meet is tested in `auris-store`.
+//! The library moves from sled to SQLite at the first start that finds it on sled.
+//! What a conversion can meet is tested in `auris-store`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use auris_core::{FavKind, PinKind, ShareKind};
 use auris_library::Library;
 
 #[allow(dead_code)] // failed scans
 mod common;
-use common::{open, scan, tmp, write_mp3};
+use common::{back_on_sled, open, scan, tmp, write_mp3};
 
 struct Folder(PathBuf);
 
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// The variable is the one of the whole process.
-struct Switch(#[allow(dead_code)] MutexGuard<'static, ()>);
-
-impl Switch {
-    fn take() -> Self {
-        static ONE: Mutex<()> = Mutex::new(());
-        let switch = Switch(ONE.lock().unwrap_or_else(PoisonError::into_inner));
-        switch.set(false);
-        switch
-    }
-
-    fn set(&self, on: bool) {
-        let value = if on { "sqlite" } else { "" };
-        // SAFETY: every test of this file holds `ONE`
-        unsafe { std::env::set_var("AURIS_LIBRARY_STORE", value) }
     }
 }
 
@@ -93,7 +74,6 @@ fn names(dir: &Path) -> Vec<String> {
 
 #[test]
 fn the_library_is_the_same_on_sqlite() {
-    let switch = Switch::take();
     let root = Folder(tmp("switch"));
     music(&root.0, 9);
     let lib = open(&root.0);
@@ -116,10 +96,14 @@ fn the_library_is_the_same_on_sqlite() {
     let wanted = answers(&lib);
     drop(lib);
     let data = root.0.join("db");
-    // off: nothing of SQLite, not even its lock
-    assert_eq!(names(&data), ["library", "library-covers"]);
+    // a new library has nothing of sled
+    assert_eq!(
+        names(&data),
+        ["library-covers", "library.lock", "library.sqlite"]
+    );
 
-    switch.set(true);
+    back_on_sled(&root.0);
+    assert_eq!(names(&data), ["library", "library-covers"]);
     let lib = open(&root.0);
     assert_eq!(answers(&lib), wanted);
     assert_eq!(
@@ -144,14 +128,13 @@ fn the_library_is_the_same_on_sqlite() {
 
 #[test]
 fn a_reset_ends_the_scan_and_leaves_nothing() {
-    let switch = Switch::take();
     let root = Folder(tmp("switch-reset"));
     music(&root.0, 300);
     let lib = open(&root.0);
     scan(&lib);
     drop(lib);
 
-    switch.set(true);
+    back_on_sled(&root.0);
     let lib = open(&root.0);
     lib.scan_source("s").unwrap();
     lib.reset().unwrap();

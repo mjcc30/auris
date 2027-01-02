@@ -1,7 +1,7 @@
 # ADR-0004 — Storage behind a port
 
-- Status: accepted
-- Date: 2026-12-31 (#1166)
+- Status: accepted, SQLite is the default
+- Date: 2026-12-31, amended 2027-01-02 (#1166)
 
 ## Context
 
@@ -27,20 +27,20 @@ A crate of its own, `auris-store`, stands between the library and the database.
 - CI refuses a database engine in any other crate (`auris-cargo-workspace`
   projection).
 
-Auris uses the `sled` adapter, on the same folders as before, until its data is
-converted. The one that replaces it is SQLite, one file `library.sqlite`:
-write-ahead log synced at each commit, one connection that writes and two that
+The library is in SQLite, one file `library.sqlite`: write-ahead log synced at each commit, one connection that writes and two that
 read, a checksum on each row, a full check at the opening, and a lock file against
-a second Auris.
+a second Auris. The `sled` adapter stays for the library of an older Auris, and for
+a disk where SQLite cannot be used.
 
 ### The conversion
 
-It is off: only `AURIS_LIBRARY_STORE=sqlite` turns it on, until SQLite is the
-default. It runs at the start that finds a `sled` library and no `library.sqlite`.
+It runs at the start that finds a `sled` library and no `library.sqlite`. Nothing
+turns it off: going back to `sled` would show an old library, without the newer
+favorites.
 
 - **The old folder never changes.** `sled` writes in its folder as soon as it opens
-  it, so a copy is read. The old folder is kept, and locked as long as Auris runs: a
-  second Auris is refused, also an older one or one without the variable.
+  it, so a copy is read. The old folder is kept for two releases, and locked as long
+  as Auris runs: a second Auris is refused, also an older one.
 - **All or nothing.** Everything is made in `library-convert`, the user data first,
   then read back and compared. The last step renames a complete, synced file. After a
   stop at any moment, the next start begins again.
@@ -56,8 +56,11 @@ default. It runs at the start that finds a `sled` library and no `library.sqlite
   playlists: the next scan or play repairs it. The log says what could not be read,
   but not when the very end of the file is damaged: `sled` takes it for a write that
   was interrupted, and drops it in silence, with or without the conversion.
-- **Once converted**, the old folder is not read again. If an older Auris used it
-  since, a warning says so. A `library.sqlite` that is damaged stops the start, as a
+- **Once converted**, the old folder is not read again. An older Auris installed
+  again opens it: the library is as it was before the conversion, without what was
+  changed since. Back on the new one, the library is as the new one left it, without
+  what the older one changed, and a warning says so. A factory reset deletes the old
+  folder too. A `library.sqlite` that is damaged stops the start, as a
   damaged `sled` folder does: neither an empty library nor the old one in silence.
 
 ## Consequences
