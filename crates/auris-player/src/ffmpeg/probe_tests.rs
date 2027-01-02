@@ -98,6 +98,63 @@ fn an_unknown_stream_codec_keeps_the_format_without_one_1209() {
     ));
 }
 
+/// #1209 review: on a 24-bit WavPack (and APE, same path) ffprobe writes
+/// `bits_per_raw_sample` as a string ("24"), which `bits_from_stream` read as
+/// a number only: the file was announced as 32 bits. The stored depth is read
+/// as a string too and shows in the format; `info.bits`, which chooses the
+/// output format, does not change.
+#[test]
+fn a_string_bits_per_raw_sample_gives_the_stored_depth_1209() {
+    let audio = json!({
+        "codec_type": "audio",
+        "codec_name": "wavpack",
+        "sample_fmt": "s32p",
+        "bits_per_raw_sample": "24",
+        "sample_rate": "96000",
+        "channels": 2,
+        "tags": {},
+    });
+    let v = json!({ "format": {}, "streams": [audio] });
+    let info = parse_probe(&v).unwrap();
+    assert_eq!(info.bits, 32, "the output format keeps the sample depth");
+    let m = meta_from_probe(&info);
+    let Some(AudioFormat::Pcm {
+        bits,
+        codec: Some(Codec::Wv),
+        ..
+    }) = m.format
+    else {
+        panic!("no Wv format in {:?}", m.format);
+    };
+    assert_eq!(bits, 24, "the stored depth comes from the string");
+}
+
+/// A `bits_per_raw_sample` outside 1..=64, as a string or a number, is
+/// ignored; a number in range fed `bits_from_stream` already and still does.
+#[test]
+fn an_out_of_range_bits_per_raw_sample_is_ignored_1209() {
+    let depth = |value: serde_json::Value| {
+        let audio = json!({
+            "codec_type": "audio",
+            "sample_fmt": "s32p",
+            "bits_per_raw_sample": value,
+            "tags": {},
+        });
+        let v = json!({ "format": {}, "streams": [audio] });
+        let info = parse_probe(&v).unwrap();
+        let m = meta_from_probe(&info);
+        let Some(AudioFormat::Pcm { bits, .. }) = m.format else {
+            panic!("no Pcm format in {:?}", m.format);
+        };
+        (info.bits, bits)
+    };
+    assert_eq!(depth(json!("0")), (32, 32));
+    assert_eq!(depth(json!("100")), (32, 32));
+    assert_eq!(depth(json!(100)), (32, 32));
+    assert_eq!(depth(json!(24)), (24, 24));
+    assert_eq!(depth(json!("24")), (32, 24));
+}
+
 #[test]
 fn a_playlist_without_an_end_is_a_radio_1145() {
     let endless = |format| {

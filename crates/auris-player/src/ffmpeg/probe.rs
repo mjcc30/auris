@@ -19,6 +19,11 @@ pub(super) struct ProbeInfo {
     pub(super) rate: u32,
     pub(super) channels: u8,
     pub(super) bits: u8,
+    /// The stored depth (`bits_per_raw_sample`), read as a number or as a
+    /// string: WavPack and APE write it as a string ("24"), which
+    /// `bits_from_stream` ignores. Display only, `bits` keeps choosing the
+    /// output format (#1209 review).
+    raw_bits: Option<u8>,
     /// The `codec_name` of the audio stream, mapped to a known codec (#1209).
     codec: Option<Codec>,
     tags: HashMap<String, String>,
@@ -54,6 +59,14 @@ fn bits_from_stream(st: &serde_json::Value) -> u8 {
         "s64" | "s64p" => 64,
         _ => 32, // s32/flt and compressed codecs (opus -> f32)
     }
+}
+
+/// `bits_per_raw_sample` as ffprobe writes it: a number, or a string on
+/// WavPack and APE ("24"). Kept only in 1..=64, `None` otherwise.
+fn raw_bits_from_stream(st: &serde_json::Value) -> Option<u8> {
+    let v = st.get("bits_per_raw_sample")?;
+    let b = v.as_u64().or_else(|| v.as_str()?.parse::<u64>().ok())?;
+    (b > 0 && b <= 64).then_some(b as u8)
 }
 
 /// Longest probe of an address. ffprobe never gives up by itself on a radio
@@ -215,6 +228,7 @@ fn parse_probe(v: &serde_json::Value) -> Result<ProbeInfo> {
         rate,
         channels,
         bits: bits_from_stream(stream),
+        raw_bits: raw_bits_from_stream(stream),
         codec,
         tags,
     })
@@ -254,7 +268,7 @@ pub(super) fn meta_from_probe(info: &ProbeInfo) -> TrackMeta {
         duration_secs: info.duration,
         format: Some(AudioFormat::Pcm {
             sample_rate: info.rate,
-            bits: info.bits,
+            bits: info.raw_bits.unwrap_or(info.bits),
             channels: info.channels,
             codec: info.codec,
         }),
