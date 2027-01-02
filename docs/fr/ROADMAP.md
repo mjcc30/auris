@@ -188,6 +188,13 @@ installeur Windows, binaires seuls), que suit le canal de mise à jour `stable`.
 releases v0.6.0 à v0.8.0 ont été retirées le 06/12/2026 (#285), et la v0.9.0 n'a été
 publiée qu'en image Docker.
 
+## v0.9.2 — Correctifs
+
+Des correctifs, listés dans le [journal des versions](CHANGELOG.md) (en anglais) : la
+bibliothèque sous SQLite (#1166), la mise à jour depuis les Réglages des installations
+système Linux (#984), le Bluetooth sous Linux (#1107), les radios web en HLS (#1145) et
+les pages sur téléphone (#1133).
+
 ## Post-v1.0.0 — feuille de route (2027 S2)
 
 Ordonnancement WSJF (valeur utilisateur + risque réduit) / (effort dev + coût

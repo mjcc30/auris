@@ -189,6 +189,12 @@ standalone binaries), which the `stable` update channel follows. The releases
 v0.6.0 to v0.8.0 were withdrawn on 2026-12-06 (#285), and v0.9.0 was only
 published as a Docker image.
 
+## v0.9.2 — Fixes
+
+Fixes, listed in the [changelog](CHANGELOG.md): the library on SQLite (#1166),
+updates from Settings on Linux system installs (#984), Bluetooth on Linux (#1107),
+HLS web radios (#1145) and pages on phones (#1133).
+
 ## Post-v1.0.0 — roadmap (2027 H2)
 
 Music first since 2026-12-30: the [PRD](PRD.md) puts music and the household
