@@ -64,8 +64,10 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-24.04
+            container: rust:1-bookworm
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-24.04
+            container: rust:1-bookworm
             cross: true
             cross_arch: arm64
             triple: aarch64-linux-gnu
@@ -75,6 +77,7 @@ jobs:
           # (armv6 retiré de rust-std stable, #388)
           - target: armv7-unknown-linux-gnueabihf
             os: ubuntu-24.04
+            container: rust:1-bookworm
             cross: true
             cross_arch: armhf
             triple: arm-linux-gnueabihf
@@ -85,6 +88,8 @@ jobs:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
     runs-on: ${{ matrix.os }}
+    # #1223: Linux builds on Debian 12 (glibc 2.36). Empty: the job runs on the runner.
+    container: ${{ matrix.container || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
@@ -103,47 +108,26 @@ jobs:
         # #386 : les legs Linux sont épinglés sur ubuntu-24.04 depuis #385,
         # la condition doit matcher toute image ubuntu-*.
         if: contains(matrix.os, 'ubuntu')
+        # Root in the Debian container (no sudo), `sh` as the default shell.
         run: |
-          # The unused preinstalled Microsoft apt repo can answer 403 and fail `apt-get update`.
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
-          sudo apt-get update
+          # The checkout belongs to the runner's user: without this, git names no commit (#965).
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           if [ "${{ matrix.cross }}" = "true" ]; then
-            sudo dpkg --add-architecture ${{ matrix.cross_arch }}
-            # #388 : depuis déc. 2026, archive/security.ubuntu.com ne servent plus
-            # arm64/armhf (404) — les index cross-arch passent par ports.ubuntu.com.
-            cat <<'EOF' | sudo tee /etc/apt/sources.list.d/ubuntu-ports-cross.sources
-          Types: deb
-          URIs: http://ports.ubuntu.com/ubuntu-ports/
-          Suites: noble noble-updates noble-security
-          Components: main universe restricted multiverse
-          Architectures: ${{ matrix.cross_arch }}
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          EOF
-            # restreindre archive/security à l'arch native pour éviter les 404 cross-arch
-            cat <<EOF | sudo tee /etc/apt/sources.list.d/ubuntu.sources
-          Types: deb
-          URIs: http://archive.ubuntu.com/ubuntu/
-          Suites: noble noble-updates noble-backports
-          Components: main universe restricted multiverse
-          Architectures: $(dpkg --print-architecture)
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          Types: deb
-          URIs: http://security.ubuntu.com/ubuntu/
-          Suites: noble-security
-          Components: main universe restricted multiverse
-          Architectures: $(dpkg --print-architecture)
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          EOF
-            sudo apt-get update
-            sudo apt-get install -y libasound2-dev:${{ matrix.cross_arch }} libssl-dev:${{ matrix.cross_arch }} gcc-${{ matrix.triple }} pkg-config
+            dpkg --add-architecture ${{ matrix.cross_arch }}
+            apt-get update
+            apt-get install -y libasound2-dev:${{ matrix.cross_arch }} libssl-dev:${{ matrix.cross_arch }} gcc-${{ matrix.triple }} libc6-dev-${{ matrix.cross_arch }}-cross pkg-config
             echo "PKG_CONFIG_PATH=${{ matrix.pkgconf }}" >> "$GITHUB_ENV"
             echo "PKG_CONFIG_ALLOW_CROSS=1" >> "$GITHUB_ENV"
             echo "CARGO_TARGET_${{ matrix.target_env }}_LINKER=${{ matrix.triple }}-gcc" >> "$GITHUB_ENV"
           else
-            sudo apt-get install -y libasound2-dev pkg-config libssl-dev
+            apt-get update
+            apt-get install -y libasound2-dev pkg-config libssl-dev
           fi
       - name: build release
         run: cargo build --release --target ${{ matrix.target }} -p auris
+      - name: glibc of the program (Linux)
+        if: contains(matrix.os, 'ubuntu')
+        run: python3 tools/check_glibc.py target/${{ matrix.target }}/release/auris
       - name: package (.tar.gz uniforme, binaire à la racine)
         shell: bash
         run: |
