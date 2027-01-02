@@ -56,12 +56,12 @@ fn track_entry_sans_id_rejetee() {
 }
 
 #[test]
-fn track_entry_format_mp3_extrait_833() {
-    // the preview is an MP3 excerpt: the codec is known without opening,
-    // the stream parameters are not (#833)
+fn track_entry_has_no_format_1209() {
+    // the full title plays, found on another source (#666): its format is
+    // not known before the title is opened (#1209)
     let t = json!({"id": 3135556, "title": "x", "artist": {"name": "y"}});
     let e = track_entry("dz", &t).unwrap();
-    assert_eq!(e.format, Some(AudioFormat::CodecOnly { codec: Codec::Mp3 }));
+    assert_eq!(e.format, None);
 }
 
 #[test]
