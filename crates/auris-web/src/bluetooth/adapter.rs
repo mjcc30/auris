@@ -2,7 +2,6 @@
 //! `/sys/class/rfkill`, and power on.
 
 use std::path::Path;
-use std::time::Duration;
 
 use serde::Serialize;
 
@@ -113,51 +112,34 @@ fn read_state(show: &str, radios: &[Radio]) -> AdapterState {
     }
 }
 
-fn refused(what: &str, problem: &str) -> crate::ApiError {
-    err(format!("{what}: {problem}"))
-}
-
 impl BluetoothHub {
     pub(super) async fn adapter_state(&self) -> ApiResult<AdapterState> {
         let show = self.run_ctl("show\n").await?;
         Ok(read_state(&show, &bluetooth_radios(&self.rfkill_dir)))
     }
 
-    /// Powers the adapter on (`power on`) and waits for `Powered: yes` — bluez
-    /// applies the property asynchronously, so poll `show`. Never unblocks a
-    /// blocked radio. No-op when bluetoothctl is absent (the caller's spawn
-    /// error is the meaningful one).
+    /// Powers the adapter on. `power on` given as an argument answers once
+    /// bluez is done (#1107). Never unblocks a blocked radio.
     pub(super) async fn power_on(&self, what: &str) -> ApiResult<()> {
-        if !self.available().await {
-            return Ok(());
-        }
-        let reply = self.run_ctl("power on\n").await;
-        let mut state = AdapterState::Unknown;
-        // bluez without `PowerState` only says here that the radio is blocked
-        if reply.is_ok_and(|r| r.contains("org.bluez.Error.Blocked")) {
-            state = block_kind(&bluetooth_radios(&self.rfkill_dir));
-        } else {
-            for _ in 0..8 {
-                let Ok(read) = self.adapter_state().await else {
-                    return Ok(()); // transient: let the real command report it
-                };
-                state = read;
-                match state {
-                    AdapterState::On => return Ok(()),
-                    AdapterState::Blocked | AdapterState::HardBlocked | AdapterState::Absent => {
-                        break;
-                    }
-                    AdapterState::Off | AdapterState::Unknown => {}
+        // `show` answers at once even without bluetoothd, `power on` does not
+        let mut state = self.adapter_state().await?;
+        if state == AdapterState::Off {
+            match self.act(&["power", "on"]).await? {
+                Ok(()) => return Ok(()),
+                // bluez without `PowerState` only says here that the radio is blocked
+                Err(why) if why.contains("org.bluez.Error.Blocked") => {
+                    state = block_kind(&bluetooth_radios(&self.rfkill_dir));
                 }
-                tokio::time::sleep(Duration::from_millis(250)).await;
+                Err(_) => {}
             }
         }
-        Err(refused(
-            what,
-            state.problem().unwrap_or(
-                "the Bluetooth adapter stays off after `power on`: check `bluetoothctl show`. If the system blocks the radio, run `sudo rfkill unblock bluetooth` on the machine that runs Auris.",
-            ),
-        ))
+        if state == AdapterState::On {
+            return Ok(());
+        }
+        let problem = state.problem().unwrap_or(
+            "the Bluetooth adapter stays off after `power on`: check `bluetoothctl show`. If the system blocks the radio, run `sudo rfkill unblock bluetooth` on the machine that runs Auris.",
+        );
+        Err(err(format!("{what}: {problem}")))
     }
 }
 

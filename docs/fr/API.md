@@ -158,6 +158,17 @@ plusieurs adaptateurs Bluetooth, un blocage n'est signalé que s'ils sont tous
 bloqués ; le scan, l'appairage et la connexion le disent quand même si
 `power on` est refusé.
 
+### Actions
+
+`pair`, `connect`, `disconnect`, `trust` et `remove` attendent la réponse de
+BlueZ (#1107) : 200 veut dire que c'est fait, 400 `{"error"}` que c'est refusé
+(avec la raison donnée par BlueZ), ou sans réponse après 45 s. Un appareil vu par
+un scan est vite oublié : l'erreur dit alors de le remettre en mode appairage et
+de relancer la recherche. Sans `bluetoothctl`, elle nomme le paquet à installer
+(`bluez`) ou renvoie vers les réglages du système. La reconnexion au démarrage
+essaie tous les appareils de confiance à la fois, et ne sélectionne le
+périphérique préféré que s'il est connecté.
+
 ## Réglages (menu « Réglages » façon Volumio Nova)
 
 | Méthode | Route | Description |

@@ -1,0 +1,177 @@
+//! Pair, connect and the other actions wait for the answer of bluez (#1107).
+//! Same fake as [`super::tests`].
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use auris_core::{AudioDeviceInfo, RwLockExt, Source};
+
+use super::tests::{Fake, MAC, message, ok};
+use super::{BluetoothHub, BtStatus};
+use crate::{ApiResult, AppState};
+
+const FAR: &str = "AA:BB:CC:00:00:02";
+
+async fn actions(hub: &BluetoothHub) -> [(&'static str, ApiResult<BtStatus>); 6] {
+    [
+        ("pair", hub.pair(MAC).await),
+        ("connect", hub.connect(MAC).await),
+        ("disconnect", hub.disconnect(MAC).await),
+        ("trust", hub.trust(MAC, true).await),
+        ("untrust", hub.trust(MAC, false).await),
+        ("remove", hub.remove(MAC).await),
+    ]
+}
+
+fn limited(fake: &Fake, limit: Duration) -> Arc<BluetoothHub> {
+    let mut hub = fake.hub();
+    Arc::get_mut(&mut hub).expect("new hub").action_limit = limit;
+    hub
+}
+
+#[tokio::test]
+async fn pair_and_connect_wait_for_a_late_answer_1107() {
+    let fake = Fake::new("late", "yes");
+    fake.set("late", "");
+    let hub = fake.hub();
+    let answered = fake.dir.join("answered");
+    ok(hub.pair(MAC).await);
+    assert!(answered.exists(), "pair returned before the answer");
+    std::fs::remove_file(&answered).unwrap();
+    ok(hub.connect(MAC).await);
+    assert!(answered.exists(), "connect returned before the answer");
+    let log = fake.commands();
+    assert!(
+        log.contains(&format!("--agent NoInputNoOutput pair {MAC}\n")),
+        "{log}"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_action_says_why_1107() {
+    let fake = Fake::new("refuse", "yes");
+    fake.set("refuse", "");
+    for (verb, result) in actions(&fake.hub()).await {
+        let refused = message(result);
+        assert!(refused.contains("org.bluez.Error.Failed"), "{refused}");
+        assert!(refused.starts_with(&format!("{verb} {MAC}")), "{refused}");
+    }
+}
+
+#[tokio::test]
+async fn a_forgotten_device_says_to_search_again_1107() {
+    let fake = Fake::new("forgotten", "yes");
+    fake.set("forgotten", "");
+    for (_, result) in actions(&fake.hub()).await {
+        let refused = message(result);
+        assert!(refused.contains("pairing mode"), "{refused}");
+        assert!(refused.contains("search again"), "{refused}");
+    }
+}
+
+#[tokio::test]
+async fn an_action_that_never_answers_is_stopped_1107() {
+    let fake = Fake::new("silent", "yes");
+    fake.set("silent", "");
+    let hub = limited(&fake, Duration::from_millis(500));
+    let refused = message(hub.pair(MAC).await);
+    assert!(refused.contains("no answer"), "{refused}");
+    // killed at the limit: gone, or a zombie waiting to be reaped
+    if cfg!(target_os = "linux") {
+        let pid = std::fs::read_to_string(fake.dir.join("pid")).unwrap();
+        let stat = std::path::PathBuf::from(format!("/proc/{}/stat", pid.trim()));
+        let running =
+            || std::fs::read_to_string(&stat).is_ok_and(|s| !s.contains(") Z ") && !s.is_empty());
+        for _ in 0..100 {
+            if !running() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("bluetoothctl still runs");
+    }
+}
+
+#[tokio::test]
+async fn a_silent_bluetoothd_does_not_hold_pair_1107() {
+    // `power on` given as an argument never returns without bluetoothd
+    let fake = Fake::new("no-daemon-pair", "no");
+    fake.set("no-daemon", "");
+    let started = Instant::now();
+    let refused = message(limited(&fake, Duration::from_secs(20)).pair(MAC).await);
+    assert!(refused.contains("bluetoothd"), "{refused}");
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+/// A state whose engine records the outputs it is told to use.
+fn state(
+    fake: &Fake,
+    hub: Arc<BluetoothHub>,
+    preferred: &str,
+) -> (AppState, Arc<Mutex<Vec<String>>>) {
+    let music = fake.dir.join("music");
+    std::fs::create_dir_all(&music).unwrap();
+    let src = Source::new_local("local1", music.to_str().unwrap());
+    let sources = Arc::new(auris_sources::SourcesManager::new(vec![src]).unwrap());
+    let library =
+        Arc::new(auris_library::Library::open(&fake.dir.join("db"), sources.clone()).unwrap());
+    let engine = auris_player::PlayerEngine::start(sources.clone(), None, 80, false);
+    let updater = Arc::new(auris_updater::Updater::new(auris_updater::UpdaterConfig {
+        auto_check: false,
+        ..Default::default()
+    }));
+    let mut s = AppState::new(engine, library, sources, updater, fake.dir.clone());
+    let output = AudioDeviceInfo {
+        name: super::parse::mac_to_alsa(MAC),
+        is_default: false,
+        sample_rates: vec![48000],
+        supports_i24: false,
+        supports_f32: true,
+        max_channels: 2,
+        is_bluetooth: true,
+    };
+    s.device_lister = Some(Arc::new(move || vec![output.clone()]));
+    let selected = Arc::new(Mutex::new(Vec::new()));
+    let sink = selected.clone();
+    s.player_sink = Some(Arc::new(move |device, _| {
+        sink.lock().unwrap().extend(device);
+    }));
+    s.bt = hub;
+    s.settings.write_or_recover().bluetooth.preferred = preferred.into();
+    (s, selected)
+}
+
+#[tokio::test]
+async fn auto_connect_does_not_select_a_device_it_could_not_connect_1107() {
+    let fake = Fake::new("auto-refused", "yes");
+    fake.set("offline", "");
+    fake.set("refuse", "");
+    let (s, selected) = state(&fake, fake.hub(), MAC);
+    assert!(s.bt.auto_connect(&s).await.is_ok());
+    assert!(fake.commands().contains(&format!("connect {MAC}")));
+    assert_eq!(*selected.lock().unwrap(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn auto_connect_does_not_wait_for_a_device_out_of_reach_1107() {
+    let fake = Fake::new("auto-far", "yes");
+    fake.set("offline", "");
+    fake.set("devices", &format!("Device {FAR} Far\nDevice {MAC} Near\n"));
+    fake.set(&format!("slow-{FAR}"), "");
+    let (s, selected) = state(&fake, limited(&fake, Duration::from_secs(8)), MAC);
+    let task = tokio::spawn({
+        let s = s.clone();
+        async move { s.bt.auto_connect(&s).await.is_ok() }
+    });
+    let started = Instant::now();
+    while selected.lock().unwrap().is_empty() && started.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        *selected.lock().unwrap(),
+        [super::parse::mac_to_alsa(MAC)],
+        "the reachable device must not wait for the other one"
+    );
+    assert!(!task.is_finished(), "the far device is still being tried");
+    assert!(task.await.unwrap());
+}
