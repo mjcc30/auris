@@ -182,7 +182,7 @@ systemd unit `auris.service` (auto-start at boot). To remove it, see
 Comes with v0.9.1.
 
 ```bash
-V=v0.9.1
+V=v0.9.2
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris_${V#v}-1_amd64.deb"   # or _arm64.deb
 sudo apt install ./auris_*-1_amd64.deb
 # the auris.service unit is enabled and started automatically
@@ -198,7 +198,7 @@ Auris (its home is another folder).
 Comes with v0.9.1.
 
 ```bash
-V=v0.9.1
+V=v0.9.2
 curl -fsSLO "https://github.com/mjcc30/auris/releases/download/$V/auris-${V#v}-1.x86_64.rpm"  # or .aarch64.rpm
 sudo dnf install ./auris-*-1.x86_64.rpm
 ```
@@ -239,7 +239,7 @@ Comes with v0.9.1.
 
 ```bash
 # bundle from the release:
-curl -fsSLO https://github.com/mjcc30/auris/releases/download/v0.9.1/auris.flatpak
+curl -fsSLO https://github.com/mjcc30/auris/releases/download/v0.9.2/auris.flatpak
 flatpak install --user auris.flatpak
 flatpak run audio.auris.Auris serve --port 3000
 ```
