@@ -630,6 +630,7 @@ export default function App() {
             streamTitle={state.stream_title}
             streamTrack={state.stream_track}
             resolved={state.resolved}
+            durationSecs={state.duration_secs}
             onSearch={(q) => { setSearchQ(q); setSearchNonce((n) => n + 1); setNpOpen(false); setView("search"); }}
             karaoke={settings?.playback.karaoke ?? false}
             karaokeIntensity={settings?.playback.karaoke_intensity ?? 70}

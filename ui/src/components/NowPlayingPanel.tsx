@@ -5,7 +5,7 @@ import { SmartImg } from "./SmartImg";
 import { Switch } from "./Switch";
 import { t } from "../i18n";
 import { fmtFormat, fmtPcmKbps, trackCover } from "../player";
-import { resolvedCopyLabel, copyIconName, copyPageUrl } from "../sources";
+import { resolvedCopyLabel, copyIconName, copyPageUrl, isDeezerExcerpt } from "../sources";
 import type { NpTab } from "../views/types";
 
 /** Under the lyrics: why there is no text, then where the answer came from. */
@@ -20,7 +20,7 @@ export function LyricsTail({ lyrics, isLive }: { lyrics: LyricsResponse; isLive:
   </>);
 }
 
-export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, streamTrack = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity, resolved = null, onSearch }: {
+export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = false, streamTitle = null, streamTrack = null, karaoke = false, karaokeIntensity = 70, onKaraoke, onKaraokeIntensity, resolved = null, onSearch, durationSecs, initialSources = [] }: {
   track: Track; pos: number; tab: NpTab; setTab: (t: NpTab) => void; onClose: () => void;
   /** Flux live (webradio/podcast) : pas de paroles ni de fiche piste (#90). */
   isLive?: boolean; streamTitle?: string | null;
@@ -29,10 +29,14 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
   /** Mode karaoké « Sing » (#119) : atténue la voix lead en DSP local. */
   karaoke?: boolean; karaokeIntensity?: number;
   onKaraoke?: (v: boolean) => void; onKaraokeIntensity?: (v: number) => void;
-  /** Copie réellement jouée d'un titre `spotify:` (#833) — bloc « Source ». */
+  /** Copie réellement jouée d'un titre Spotify (#833) ou Deezer (#1217) — bloc « Source ». */
   resolved?: ResolvedSource | null;
   /** "Search in Auris": opens Search with "artist title" (#672). */
   onSearch?: (q: string) => void;
+  /** Length of what is played (`duration_secs` of the state), in seconds (#1217). */
+  durationSecs?: number;
+  /** Test: sources known at the first render. */
+  initialSources?: Source[];
 }) {
   const icy = isLive ? streamTrack : null;
   const icyArtist = icy?.artist ?? null;
@@ -41,9 +45,12 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
   const [lyricsErr, setLyricsErr] = useState<string | null>(null);
   const [infos, setInfos] = useState<InfosResponse | null>(null);
   const [infosErr, setInfosErr] = useState<string | null>(null);
-  const [sources, setSources] = useState<Source[]>([]);
+  const [sources, setSources] = useState<Source[]>(initialSources);
   useEffect(() => { api.sources().then(setSources).catch(() => {}); }, []);
-  const sourceName = sources.find((s) => s.id === track.source_id)?.name;
+  const source = sources.find((s) => s.id === track.source_id);
+  const sourceName = source?.name;
+  const service = source?.kind === "deezer" ? "Deezer" : "Spotify";
+  const excerpt = isDeezerExcerpt(source?.kind, resolved != null, durationSecs, track.duration_secs);
   // #870 : page web de la copie réellement jouée (YouTube watch, item
   // archive.org, titre Qobuz/Tidal) — le kind vient de la liste des sources.
   const resolvedKind = resolved ? sources.find((s) => s.id === resolved.source_id)?.kind : undefined;
@@ -114,12 +121,12 @@ export function NowPlayingPanel({ track, pos, tab, setTab, onClose, isLive = fal
     ? [["cover", t("Radio")], ["infos", t("Infos")], ...(liveLyrics ? [["lyrics", t("Paroles")] as [NpTab, string]] : [])]
     : [["cover", "Pochette"], ["infos", "Infos"], ["lyrics", "Paroles"]];
   // #833 : bloc « Source » indépendant des infos — rendu même sans infos,
-  // avec la copie résolue d'un titre Spotify quand elle est connue.
+  // avec la copie résolue d'un titre Spotify ou Deezer quand elle est connue.
   const sourceBlock = !isLive && (sourceName || track.external_url || resolved) ? (
     <>
       <div className="np-h">{t("Source")}</div>
       <p className="np-text">
-        {resolved ? resolvedCopyLabel(resolved) : sourceName}
+        {resolved ? resolvedCopyLabel(resolved, service) : excerpt ? t("{service}, extrait de 30 s", { service }) : sourceName}
         {(resolved || sourceName) && track.external_url ? " · " : ""}
         {track.external_url && <a href={track.external_url} target="_blank" rel="noreferrer">{t("Ouvrir sur le site de la source")}</a>}
       </p>

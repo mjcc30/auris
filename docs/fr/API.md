@@ -34,8 +34,9 @@ ne sont pas concernés (#589).
 }
 ```
 
-`resolved` (#833) n'est présent que quand `current.uri` commence par `spotify:` :
-la copie réellement jouée, lue dans la mémoire des correspondances — `origin`
+`resolved` (#833) n'est présent que pour un titre Spotify ou un titre d'une
+source Deezer (#1217) dont la copie est connue : la copie réellement jouée, lue
+dans la mémoire des correspondances — `origin`
 vaut `"chosen"` (choisie par l'utilisateur, #832) ou `"search"` (trouvée par la
 recherche automatique, gardée pour la vie du processus). Lectures simples, sans
 réseau ; absent pour toute autre piste. Le `format` d'une piste peut aussi être

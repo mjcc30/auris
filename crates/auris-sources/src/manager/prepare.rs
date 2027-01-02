@@ -74,18 +74,21 @@ impl SourcesManager {
         crate::spotify_match::playable_uri(self, uri).await
     }
 
-    /// Full-length copy of a Deezer track (#666), one search at a time like
-    /// a Spotify track; `None` for any other URI.
-    pub(super) async fn deezer_target(&self, uri: &str) -> Option<Result<String>> {
+    /// Deezer id of a track of a Deezer source; `None` for any other URI.
+    pub(super) fn deezer_track_id(&self, uri: &str) -> Option<String> {
         let Ok(UriRef::Src { source_id, path }) = resolve_uri(uri) else {
             return None;
         };
         let id = crate::deezer_match::track_id(&path)?;
-        if !matches!(self.get(&source_id)?.kind, SourceKind::Deezer) {
-            return None;
-        }
+        matches!(self.get(&source_id)?.kind, SourceKind::Deezer).then(|| id.to_string())
+    }
+
+    /// Full-length copy of a Deezer track (#666), one search at a time like
+    /// a Spotify track; `None` for any other URI.
+    pub(super) async fn deezer_target(&self, uri: &str) -> Option<Result<String>> {
+        let id = self.deezer_track_id(uri)?;
         let _one_at_a_time = self.spotify_resolving.lock().await;
-        Some(crate::deezer_match::full_copy(self, uri, id).await)
+        Some(crate::deezer_match::full_copy(self, uri, &id).await)
     }
 }
 
