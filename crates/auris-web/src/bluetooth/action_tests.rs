@@ -93,14 +93,43 @@ async fn an_action_that_never_answers_is_stopped_1107() {
 }
 
 #[tokio::test]
-async fn a_silent_bluetoothd_does_not_hold_pair_1107() {
+async fn a_silent_bluetoothd_does_not_hold_scan_pair_or_connect_1107() {
     // `power on` is not sent to a service that does not answer `show`
     let fake = Fake::new("no-daemon-pair", "no");
     fake.set("no-daemon", "");
+    let hub = fake.hub();
     let started = Instant::now();
-    let refused = message(limited(&fake, Duration::from_secs(20)).pair(MAC).await);
-    assert!(refused.contains("bluetoothd"), "{refused}");
+    let refused = tokio::join!(hub.scan(true), hub.pair(MAC), hub.connect(MAC));
     assert!(started.elapsed() < Duration::from_secs(10));
+    for refused in [refused.0, refused.1, refused.2].map(message) {
+        assert!(refused.contains("does not answer"), "{refused}");
+        assert!(refused.contains("bluetoothd"), "{refused}");
+    }
+    assert_eq!(fake.commands(), "show\nshow\nshow\n");
+}
+
+#[tokio::test]
+async fn disconnect_without_adapter_says_why_1107() {
+    // real answer with the adapter unplugged: no `Failed` line, exit code 1
+    let fake = Fake::new("unplugged", "no");
+    fake.set("no-adapter", "");
+    let refused = message(fake.hub().disconnect(MAC).await);
+    assert!(
+        refused.ends_with(&format!(
+            "disconnect {MAC}: No default controller available"
+        )),
+        "{refused}"
+    );
+}
+
+#[tokio::test]
+async fn auto_connect_powers_on_when_bluetoothd_starts_late_1107() {
+    // longer than the limit of `show`: the start of the machine
+    let fake = Fake::new("booting", "no");
+    fake.set("booting", "");
+    let (s, _) = state(&fake, fake.hub(), "");
+    assert!(s.bt.auto_connect(&s).await.is_ok());
+    assert!(fake.commands().contains("power on"), "{}", fake.commands());
 }
 
 /// A state whose engine records the outputs it is told to use.

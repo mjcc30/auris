@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::{BluetoothHub, err};
+use super::{BluetoothHub, SHOW_LIMIT, err};
 use crate::ApiResult;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -114,7 +114,9 @@ fn read_state(show: &str, radios: &[Radio]) -> AdapterState {
 
 impl BluetoothHub {
     pub(super) async fn adapter_state(&self) -> ApiResult<AdapterState> {
-        let show = self.run_ctl("show\n").await?;
+        let Some(show) = self.script("show\n", SHOW_LIMIT).await? else {
+            return Ok(AdapterState::Unknown);
+        };
         Ok(read_state(&show, &bluetooth_radios(&self.rfkill_dir)))
     }
 
@@ -146,7 +148,7 @@ impl BluetoothHub {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bluetooth::parse::{clean, parse_version_line};
+    use crate::bluetooth::parse::clean;
 
     /// bluez 5.82 on a Raspberry Pi, radio soft-blocked, driven through stdin
     /// (address and name replaced).
@@ -172,10 +174,7 @@ mod tests {
             "\tActiveInstances: 0x00 (0)\n",
             "\x1b[0;94m[bluetoothctl]> \x1b[0m\r                           \r",
         );
-        let text = clean(raw);
-        assert_eq!(parse_show(&text), AdapterState::Blocked);
-        // the controller's `Version:` line is not the version of bluez
-        assert_eq!(parse_version_line(&text), "");
+        assert_eq!(parse_show(&clean(raw)), AdapterState::Blocked);
     }
 
     #[test]

@@ -30,6 +30,8 @@ use crate::{ApiResult, AppState, contain::OnDrop};
 mod action_tests;
 mod adapter;
 mod ctl;
+#[cfg(all(test, not(windows)))]
+mod mock_file;
 mod parse;
 mod routes;
 #[cfg(all(test, not(windows)))]
@@ -38,8 +40,8 @@ mod tests;
 pub use adapter::AdapterState;
 use ctl::output_text;
 use parse::{
-    ctl_failed, is_mac, parse_devices, parse_found, parse_info, parse_version_line,
-    resolve_output_name, strip_agent_errors,
+    ctl_failed, is_mac, parse_devices, parse_found, parse_info, resolve_output_name,
+    strip_agent_errors,
 };
 pub(crate) use routes::router;
 
@@ -49,6 +51,8 @@ fn err(msg: impl Into<String>) -> crate::ApiError {
 
 const LOG_TAIL: usize = 200;
 const CTL_TIMEOUT_SECS: u64 = 20;
+/// `show` answers in under 0.3 s on real machines; silent means no bluetoothd.
+const SHOW_LIMIT: Duration = Duration::from_secs(5);
 /// bluez itself gives up on a pairing or a connection after about 30 s.
 const ACTION_LIMIT_SECS: u64 = 45;
 /// Default scan window when `POST /api/bluetooth/scan {"on": true}`.
@@ -184,17 +188,13 @@ impl BluetoothHub {
         }
     }
 
-    async fn available(&self) -> bool {
-        self.run_ctl("version\nquit\n").await.is_ok()
-    }
-
     /// Fresh status: probe + adapter power + known devices (BlueZ side).
     /// `bt_outputs` is filled by the handler from the injectable device lister.
     pub async fn refresh(&self) -> BtStatus {
         let os = Self::os_name().to_string();
-        let version_out = self.run_ctl("version\nquit\n").await;
-        let (available, version) = match &version_out {
-            Ok(o) => (true, parse_version_line(o)),
+        let probe = self.version().await;
+        let (available, version) = match &probe {
+            Ok(v) => (true, v.clone()),
             Err(_) => (false, String::new()),
         };
         // NB: read both fields under ONE lock — separate `lock()` calls inside
@@ -218,7 +218,7 @@ impl BluetoothHub {
             log: Vec::new(),
             error: None,
         };
-        if let Err(e) = &version_out {
+        if let Err(e) = &probe {
             st.error = Some(e.to_string());
             push_log(&mut st.log, st.error.clone().unwrap());
         }
@@ -231,7 +231,10 @@ impl BluetoothHub {
                 st.error = Some(problem.to_string());
                 push_log(&mut st.log, problem.to_string());
             }
-            if let Ok(d) = self.run_ctl("devices\n").await {
+            // a service that does not answer `show` would not answer these
+            if st.adapter_state != AdapterState::Unknown
+                && let Ok(d) = self.run_ctl("devices\n").await
+            {
                 for (mac, name) in parse_devices(&d) {
                     let mut dev = match self.run_ctl(&format!("info {mac}\n")).await {
                         Ok(info) => parse_info(&info, &mac),
@@ -258,7 +261,7 @@ impl BluetoothHub {
     /// One-shot scan: `scan on`, listen for `SCAN_WINDOW_SECS`, then `scan off`.
     pub async fn scan(&self, on: bool) -> ApiResult<BtStatus> {
         if !on {
-            let _ = self.run_ctl("scan off\n").await;
+            let _ = self.script("scan off\n", SHOW_LIMIT).await;
             self.inner.lock_or_recover().scanning = false;
             return Ok(self.refresh().await);
         }
@@ -366,13 +369,14 @@ impl BluetoothHub {
     /// Reconnects trusted devices at startup (Linux/BlueZ only) and selects
     /// the preferred output if configured (#34).
     pub async fn auto_connect(&self, s: &AppState) -> ApiResult<()> {
-        if !self.available().await {
+        if self.version().await.is_err() {
             return Ok(());
         }
+        // first: it waits longer than `show` for a bluetoothd still starting
+        let devs = self.run_ctl("devices\n").await?;
         // best effort: a fresh boot leaves the adapter off, trusted devices
         // can only reconnect once it is powered on (#542)
         let _ = self.power_on("auto-connect").await;
-        let devs = self.run_ctl("devices\n").await?;
         let pref = s.settings.read_or_recover().bluetooth.preferred.clone();
         // all at once: a device out of reach must not hold back the others
         let found = parse_devices(&devs).into_iter();
@@ -407,14 +411,9 @@ impl BluetoothHub {
     /// by device name. Same persistence as `POST /api/audio/device`.
     pub async fn set_output(&self, s: &AppState, mac: &str) -> ApiResult<PlayerState> {
         let m = Self::check_mac(mac)?;
-        let bt_name = if self.available().await {
-            self.run_ctl(&format!("info {m}\n"))
-                .await
-                .ok()
-                .map(|o| parse_info(&o, &m).name)
-        } else {
-            None
-        };
+        // the name only helps to match the output: not worth a long wait
+        let info = self.script(&format!("info {m}\n"), SHOW_LIMIT).await;
+        let bt_name = info.ok().flatten().map(|o| parse_info(&o, &m).name);
         let devices = s.list_devices();
         let bt_names: Vec<&str> = devices
             .iter()

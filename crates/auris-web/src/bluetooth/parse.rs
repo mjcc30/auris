@@ -197,10 +197,11 @@ pub(crate) fn resolve_output_name(
     None
 }
 
-/// The number of the `Version 5.82` line, empty when `version` did not run.
+/// The number of `bluetoothctl --version` (`bluetoothctl: 5.82`), empty when
+/// the line is not there.
 pub(crate) fn parse_version_line(out: &str) -> String {
     out.lines()
-        .find_map(|l| l.trim().strip_prefix("Version "))
+        .find_map(|l| l.trim().strip_prefix("bluetoothctl:"))
         .map_or_else(String::new, |v| v.trim().to_string())
 }
 
@@ -226,8 +227,11 @@ mod tests {
         let raw = "Waiting to connect to bluetoothd...\r\x1b[19P\x1b[0;94m[bluetoothctl]> \x1b[0mversion\nVersion 5.82\n\x1b[0;94m[bluetoothctl]> \x1b[0m\r\x1b[K";
         let text = clean(raw);
         assert!(!text.contains(['\x1b', '\r']), "{text:?}");
-        assert_eq!(parse_version_line(&text), "5.82");
-        assert_eq!(parse_version_line("Waiting to connect...\n"), "");
+        assert!(text.contains("\nVersion 5.82\n"), "{text:?}");
+        assert_eq!(parse_version_line("bluetoothctl: 5.82\n"), "5.82");
+        // neither the script's `version` nor the controller's `Version:` line
+        assert_eq!(parse_version_line(&text), "");
+        assert_eq!(parse_version_line("\tVersion: 0x09 (9)\n"), "");
         let event = clean("\r\x1b[K[\x1b[0;92mNEW\x1b[0m] Device 58:4C:9A:01:02:03 Eris\n");
         assert_eq!(parse_found(&event)[0].1, "Eris");
     }
