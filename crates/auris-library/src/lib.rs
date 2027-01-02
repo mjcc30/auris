@@ -46,10 +46,6 @@ pub use scan::{ScanPhase, ScanStatus};
 pub use search::SEARCH_CAP;
 pub use smart::eval_smart_tracks;
 
-/// `sqlite` keeps the library in SQLite, converted from sled at the first start
-/// that has it. Not set: sled. It goes away once SQLite is the default (#1166).
-const STORE_VAR: &str = "AURIS_LIBRARY_STORE";
-
 /// Memoization of aggregated lists: avoids re-reading/sorting/decoding the whole
 /// index on every UI request (16k tracks = several tens of ms, felt as
 /// a long load on every navigation). Invalidated on any mutation.
@@ -81,18 +77,12 @@ fn enc<T: serde::Serialize>(v: &T) -> Result<Vec<u8>> {
 impl Library {
     /// Opens (or creates) the library in `data_dir`.
     pub fn open(data_dir: &Path, sources: Arc<SourcesManager>) -> Result<Self> {
-        let wanted = std::env::var(STORE_VAR).unwrap_or_default();
-        let store = match wanted.as_str() {
-            "sqlite" => auris_store::open_library(data_dir, &mut |picture| {
-                covers::keep(&data_dir.join(covers::COVERS_DIR), picture)
-            })?,
-            _ => {
-                if !wanted.is_empty() {
-                    tracing::warn!("{STORE_VAR}={wanted} is unknown: the library stays on sled");
-                }
-                auris_store::open_sled(data_dir, None)?
-            }
-        };
+        if std::env::var_os("AURIS_LIBRARY_STORE").is_some() {
+            tracing::warn!("AURIS_LIBRARY_STORE no longer exists: SQLite is always used");
+        }
+        let store = auris_store::open_library(data_dir, &mut |picture| {
+            covers::keep(&data_dir.join(covers::COVERS_DIR), picture)
+        })?;
         Self::on(store, data_dir, sources)
     }
 
@@ -161,3 +151,5 @@ pub type TrackMap = HashMap<String, Track>;
 
 #[cfg(test)]
 mod disk_tests;
+#[cfg(test)]
+mod older_index_tests;

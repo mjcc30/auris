@@ -6,8 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use auris_core::{FavKind, Track};
-use auris_library::Library;
 use auris_sources::SourcesManager;
+
+use crate::Library;
 
 const TRACKS: usize = 24;
 const COVER_BYTES: usize = 150_000;
@@ -24,10 +25,14 @@ impl Drop for Folder {
     }
 }
 
-/// These tests write in the files of sled, between two starts.
-fn on_sqlite() -> bool {
-    std::env::var("AURIS_LIBRARY_STORE").is_ok_and(|store| store == "sqlite")
+/// How a library on sled is opened.
+#[derive(Clone, Copy, PartialEq)]
+enum Start {
+    /// It could not be converted.
+    OnSled,
+    Converted,
 }
+use Start::{Converted, OnSled};
 
 /// sled releases its files a moment after it is closed.
 fn retry<T, E: std::fmt::Debug>(mut f: impl FnMut() -> Result<T, E>) -> T {
@@ -61,8 +66,17 @@ impl Folder {
     }
 
     fn library(&self) -> Library {
+        self.start(OnSled)
+    }
+
+    fn start(&self, how: Start) -> Library {
         let sources = Arc::new(SourcesManager::new(Vec::new()).unwrap());
-        retry(|| Library::open(&self.0, sources.clone()))
+        if how == OnSled {
+            return retry(|| Library::open_on(&self.0, sources.clone(), None));
+        }
+        let lib = retry(|| Library::open(&self.0, sources.clone()));
+        assert!(self.dir("library.sqlite").exists());
+        lib
     }
 
     /// Writes in the index while no Auris has it.
@@ -144,9 +158,6 @@ fn old_index() -> (Folder, Vec<String>) {
 
 #[test]
 fn an_old_index_is_migrated_whole_935() {
-    if on_sqlite() {
-        return;
-    }
     let (old, _) = old_index();
     old.assert_migrates();
     let files = std::fs::read_dir(old.dir(INDEX)).unwrap();
@@ -161,29 +172,51 @@ fn an_old_index_is_migrated_whole_935() {
     old.assert_migrates();
 }
 
+/// What the conversion does instead: the pictures go to files, and the old folder
+/// stays as it is.
+#[test]
+fn an_old_index_is_converted_whole_1166() {
+    let (old, _) = old_index();
+    let files = || {
+        let entries = std::fs::read_dir(old.dir(INDEX)).unwrap().flatten();
+        let mut files: Vec<_> = entries
+            .map(|e| (e.file_name(), e.metadata().unwrap().len()))
+            .collect();
+        files.sort();
+        files
+    };
+    let before = files();
+    for _ in 0..2 {
+        let lib = old.start(Converted);
+        old.assert_index_whole(&lib);
+        for n in 0..TRACKS {
+            let id = lib.get_by_uri(&uri(n)).unwrap().id;
+            assert!(lib.cover(&id).as_deref() == Some(&picture(n)[..]), "{n}");
+        }
+        assert_eq!(count(&old.dir(COVERS)), TRACKS / 6);
+        assert_eq!(files(), before);
+    }
+}
+
 #[test]
 fn covers_that_cannot_be_moved_are_still_served_935() {
-    if on_sqlite() {
-        return;
+    for how in [OnSled, Converted] {
+        let (old, ids) = old_index();
+        // a file where the copy goes: neither removed nor opened as a folder
+        std::fs::write(old.dir(COPY), b"").unwrap();
+        let lib = old.start(how);
+        old.assert_index_whole(&lib);
+        for (n, id) in ids.iter().enumerate() {
+            assert!(lib.has_cover_stored(id));
+            assert!(lib.cover(id).as_deref() == Some(&picture(n)[..]));
+        }
+        assert_eq!(lib.purge_source("s").unwrap(), TRACKS);
+        assert!(!lib.has_cover_stored(&ids[0]));
     }
-    let (old, ids) = old_index();
-    // a file where the copy goes: neither removed nor opened as a folder
-    std::fs::write(old.dir(COPY), b"").unwrap();
-    let lib = old.library();
-    old.assert_index_whole(&lib);
-    for (n, id) in ids.iter().enumerate() {
-        assert!(lib.has_cover_stored(id));
-        assert!(lib.cover(id).as_deref() == Some(&picture(n)[..]));
-    }
-    assert_eq!(lib.purge_source("s").unwrap(), TRACKS);
-    assert!(!lib.has_cover_stored(&ids[0]));
 }
 
 #[test]
 fn an_index_used_again_by_an_older_auris_is_migrated_again_935() {
-    if on_sqlite() {
-        return;
-    }
     let (old, ids) = old_index();
     old.assert_migrates();
     drop(old.library());
@@ -222,86 +255,91 @@ fn damaged_while_it_moves(how: impl Fn(&Path)) -> (Folder, Vec<String>) {
 
 #[test]
 fn a_lost_picture_does_not_stop_the_others_935() {
-    if on_sqlite() {
-        return;
-    }
-    let (old, ids) = damaged_while_it_moves(|blob| std::fs::remove_file(blob).unwrap());
-    let lib = old.library();
-    old.wait_moved();
-    old.assert_index_whole(&lib);
-    let mut kept = 0;
-    for (n, id) in ids.iter().enumerate() {
-        if let Some(cover) = lib.cover(id) {
-            assert!(cover == picture(n));
-            kept += 1;
+    for how in [OnSled, Converted] {
+        let (old, ids) = damaged_while_it_moves(|blob| std::fs::remove_file(blob).unwrap());
+        let lib = old.start(how);
+        if how == OnSled {
+            old.wait_moved();
         }
+        old.assert_index_whole(&lib);
+        let mut kept = 0;
+        for (n, id) in ids.iter().enumerate() {
+            if let Some(cover) = lib.cover(id) {
+                assert!(cover == picture(n));
+                kept += 1;
+            }
+        }
+        // sled stores several pictures per page: more than one can be lost
+        assert!((1..TRACKS).contains(&kept), "{kept} covers kept");
     }
-    // sled stores several pictures per page: more than one can be lost
-    assert!((1..TRACKS).contains(&kept), "{kept} covers kept");
 }
 
 /// sled then refuses to open the whole database.
 #[test]
 fn a_damaged_old_index_costs_covers_not_tracks_935() {
-    let (old, ids) = damaged_while_it_moves(|blob| std::fs::write(blob, b"damaged").unwrap());
-    assert!(sled::open(old.dir(OLD)).is_err());
-    let lib = old.library();
-    old.assert_index_whole(&lib);
-    assert_eq!(lib.cover(&ids[0]), None);
-    lib.put_cover(&ids[0], b"read again by a scan").unwrap();
-    assert!(lib.has_cover_stored(&ids[0]));
+    for how in [OnSled, Converted] {
+        let (old, ids) = damaged_while_it_moves(|blob| std::fs::write(blob, b"damaged").unwrap());
+        assert!(sled::open(old.dir(OLD)).is_err());
+        let lib = old.start(how);
+        old.assert_index_whole(&lib);
+        assert_eq!(lib.cover(&ids[0]), None);
+        lib.put_cover(&ids[0], b"read again by a scan").unwrap();
+        assert!(lib.has_cover_stored(&ids[0]));
+    }
 }
 
 /// Before #939 an album could be left without a key: its tracks find it again.
 #[test]
 fn an_album_without_a_key_is_found_again_or_removed_1166() {
-    if on_sqlite() {
-        return;
-    }
-    let f = folder();
-    let lib = f.library();
-    let mut t = Track::new("src://s/1.mp3".into(), "s".into());
-    (t.album, t.album_artist) = ("One".into(), "Alpha".into());
-    t.finalize_keys();
-    lib.upsert_track(&t).unwrap();
-    lib.purge_source("none").unwrap();
-    let id = lib.albums()[0].id.clone();
-    lib.toggle_favorite(FavKind::Album, &id).unwrap();
-    drop(lib);
-    f.edit(|db| {
-        let albums = db.open_tree("albums").unwrap();
-        let album = String::from_utf8(albums.get(&id).unwrap().unwrap().to_vec()).unwrap();
-        let other = album.replace(&id, "gone").replace("One", "No track");
-        albums.insert("gone", other.as_bytes()).unwrap();
-        db.open_tree("album_by_key").unwrap().clear().unwrap();
-    });
+    for how in [OnSled, Converted] {
+        let f = folder();
+        let lib = f.library();
+        let mut t = Track::new("src://s/1.mp3".into(), "s".into());
+        (t.album, t.album_artist) = ("One".into(), "Alpha".into());
+        t.finalize_keys();
+        lib.upsert_track(&t).unwrap();
+        lib.purge_source("none").unwrap();
+        let id = lib.albums()[0].id.clone();
+        lib.toggle_favorite(FavKind::Album, &id).unwrap();
+        drop(lib);
+        f.edit(|db| {
+            let albums = db.open_tree("albums").unwrap();
+            let album = String::from_utf8(albums.get(&id).unwrap().unwrap().to_vec()).unwrap();
+            let other = album.replace(&id, "gone").replace("One", "No track");
+            albums.insert("gone", other.as_bytes()).unwrap();
+            db.open_tree("album_by_key").unwrap().clear().unwrap();
+        });
 
-    let lib = f.library();
-    lib.purge_source("none").unwrap();
-    let albums: Vec<_> = lib.albums().into_iter().map(|a| a.id).collect();
-    assert_eq!(albums, std::slice::from_ref(&id));
-    assert_eq!(lib.album_id_of(&t, &Default::default()), Some(id));
-    assert_eq!(lib.favorite_albums().len(), 1);
+        let lib = f.start(how);
+        lib.purge_source("none").unwrap();
+        let albums: Vec<_> = lib.albums().into_iter().map(|a| a.id).collect();
+        assert_eq!(albums, std::slice::from_ref(&id));
+        assert_eq!(lib.album_id_of(&t, &Default::default()), Some(id));
+        assert_eq!(lib.favorite_albums().len(), 1);
+    }
 }
 
 #[test]
 fn a_record_that_cannot_be_read_is_written_again_939() {
-    let f = folder();
-    let lib = f.library();
-    let mut t = Track::new("src://s/1.mp3".into(), "s".into());
-    (t.album, t.album_artist) = ("One".into(), "Alpha".into());
-    t.finalize_keys();
-    lib.upsert_track(&t).unwrap();
-    lib.purge_source("none").unwrap();
-    let id = lib.albums()[0].id.clone();
-    drop(lib);
     let damages: [fn(&sled::Tree, &str); 2] = [
         |albums, id| drop(albums.insert(id, b"{").unwrap()),
         |albums, _| albums.clear().unwrap(),
     ];
-    for damage in damages {
-        f.edit(|db| damage(&db.open_tree("albums").unwrap(), &id));
+    for (how, damage) in [OnSled, Converted]
+        .into_iter()
+        .flat_map(|how| damages.map(|damage| (how, damage)))
+    {
+        let f = folder();
         let lib = f.library();
+        let mut t = Track::new("src://s/1.mp3".into(), "s".into());
+        (t.album, t.album_artist) = ("One".into(), "Alpha".into());
+        t.finalize_keys();
+        lib.upsert_track(&t).unwrap();
+        lib.purge_source("none").unwrap();
+        let id = lib.albums()[0].id.clone();
+        drop(lib);
+        f.edit(|db| damage(&db.open_tree("albums").unwrap(), &id));
+        let lib = f.start(how);
         lib.purge_source("none").unwrap();
         assert_eq!(lib.albums()[0].title, "One");
     }
@@ -310,22 +348,21 @@ fn a_record_that_cannot_be_read_is_written_again_939() {
 /// An album whose tracks cannot all be read stays: they may be its own.
 #[test]
 fn damaged_tracks_remove_no_album_1166() {
-    if on_sqlite() {
-        return;
+    for how in [OnSled, Converted] {
+        let f = folder();
+        let lib = f.library();
+        for name in ["One", "Two"] {
+            let mut t = Track::new(format!("src://s/{name}.mp3"), "s".into());
+            (t.id, t.album, t.album_artist) = (name.into(), name.into(), "Alpha".into());
+            t.finalize_keys();
+            lib.upsert_track(&t).unwrap();
+        }
+        lib.purge_source("none").unwrap();
+        assert_eq!(lib.albums().len(), 2);
+        drop(lib);
+        f.edit(|db| drop(db.open_tree("tracks").unwrap().insert("Two", b"{").unwrap()));
+        let lib = f.start(how);
+        lib.purge_source("none").unwrap();
+        assert_eq!((lib.tracks().len(), lib.albums().len()), (1, 2));
     }
-    let f = folder();
-    let lib = f.library();
-    for name in ["One", "Two"] {
-        let mut t = Track::new(format!("src://s/{name}.mp3"), "s".into());
-        (t.id, t.album, t.album_artist) = (name.into(), name.into(), "Alpha".into());
-        t.finalize_keys();
-        lib.upsert_track(&t).unwrap();
-    }
-    lib.purge_source("none").unwrap();
-    assert_eq!(lib.albums().len(), 2);
-    drop(lib);
-    f.edit(|db| drop(db.open_tree("tracks").unwrap().insert("Two", b"{").unwrap()));
-    let lib = f.library();
-    lib.purge_source("none").unwrap();
-    assert_eq!((lib.tracks().len(), lib.albums().len()), (1, 2));
 }
