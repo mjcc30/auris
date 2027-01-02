@@ -6,7 +6,7 @@ use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use auris_core::{AudioFormat, AurisError, Result};
+use auris_core::{AudioFormat, AurisError, Codec, Result};
 
 use super::{Input, SharedReader, add_input, ffmpeg_path, ffprobe_path, input_kind};
 use crate::decoder::{OutputSpec, TrackMeta};
@@ -19,7 +19,26 @@ pub(super) struct ProbeInfo {
     pub(super) rate: u32,
     pub(super) channels: u8,
     pub(super) bits: u8,
+    /// The `codec_name` of the audio stream, mapped to a known codec (#1209).
+    codec: Option<Codec>,
     tags: HashMap<String, String>,
+}
+
+/// The `codec_name` ffprobe gives for the codecs Auris knows (#1209). Any
+/// other name (pcm_s16le, truehd…) stays unknown, as before.
+fn codec_from_name(name: &str) -> Option<Codec> {
+    Some(match name {
+        "opus" => Codec::Opus,
+        "vorbis" => Codec::Ogg,
+        "wmav1" | "wmav2" | "wmapro" | "wmalossless" => Codec::Wma,
+        "aac" => Codec::Aac,
+        "mp3" => Codec::Mp3,
+        "flac" => Codec::Flac,
+        "alac" => Codec::Alac,
+        "ape" => Codec::Ape,
+        "wavpack" => Codec::Wv,
+        _ => return None,
+    })
 }
 
 fn bits_from_stream(st: &serde_json::Value) -> u8 {
@@ -186,12 +205,17 @@ fn parse_probe(v: &serde_json::Value) -> Result<ProbeInfo> {
         .and_then(|c| c.as_u64())
         .unwrap_or(2)
         .min(255) as u8;
+    let codec = stream
+        .get("codec_name")
+        .and_then(|c| c.as_str())
+        .and_then(codec_from_name);
     Ok(ProbeInfo {
         duration,
         endless,
         rate,
         channels,
         bits: bits_from_stream(stream),
+        codec,
         tags,
     })
 }
@@ -232,7 +256,7 @@ pub(super) fn meta_from_probe(info: &ProbeInfo) -> TrackMeta {
             sample_rate: info.rate,
             bits: info.bits,
             channels: info.channels,
-            codec: None,
+            codec: info.codec,
         }),
         has_cover: false,
         cover: None,
@@ -372,6 +396,73 @@ mod tests {
         );
         assert_eq!(m.title.as_deref(), Some("Song"));
         assert_eq!(m.replay_gain, None);
+    }
+
+    /// The `codec_name` of the audio stream, probed like the other tests of
+    /// this file probe tags: a JSON text through `parse_probe`.
+    fn probed(codec_name: Option<&str>) -> TrackMeta {
+        let audio = match codec_name {
+            Some(name) => json!({ "codec_type": "audio", "codec_name": name, "tags": {} }),
+            None => json!({ "codec_type": "audio", "tags": {} }),
+        };
+        let v = json!({
+            "format": {},
+            "streams": [
+                { "codec_type": "video", "tags": { "title": "Cover" } },
+                audio,
+            ],
+        });
+        meta_from_probe(&parse_probe(&v).unwrap())
+    }
+
+    /// #1209: an Opus file read « pcm · 48.0k · 32b · 2ch » because the probe
+    /// dropped the codec of the stream. Each known `codec_name` maps to its
+    /// `Codec`.
+    #[test]
+    fn the_stream_codec_names_the_format_1209() {
+        let cases = [
+            ("opus", Codec::Opus),
+            ("vorbis", Codec::Ogg),
+            ("wmav1", Codec::Wma),
+            ("wmav2", Codec::Wma),
+            ("wmapro", Codec::Wma),
+            ("wmalossless", Codec::Wma),
+            ("aac", Codec::Aac),
+            ("mp3", Codec::Mp3),
+            ("flac", Codec::Flac),
+            ("alac", Codec::Alac),
+            ("ape", Codec::Ape),
+            ("wavpack", Codec::Wv),
+        ];
+        for (name, expected) in cases {
+            let m = probed(Some(name));
+            let Some(AudioFormat::Pcm {
+                codec: Some(codec), ..
+            }) = m.format
+            else {
+                panic!("{name}: no codec in {:?}", m.format);
+            };
+            assert_eq!(codec, expected, "{name}");
+        }
+    }
+
+    /// Any other `codec_name` (pcm_s16le, truehd…) stays unknown, as does a
+    /// stream without one: the format keeps `codec: None`.
+    #[test]
+    fn an_unknown_stream_codec_keeps_the_format_without_one_1209() {
+        for name in ["pcm_s16le", "truehd", "mp2"] {
+            let m = probed(Some(name));
+            assert!(
+                matches!(m.format, Some(AudioFormat::Pcm { codec: None, .. })),
+                "{name}: {:?}",
+                m.format
+            );
+        }
+        let m = probed(None);
+        assert!(matches!(
+            m.format,
+            Some(AudioFormat::Pcm { codec: None, .. })
+        ));
     }
 
     #[test]
